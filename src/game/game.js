@@ -256,10 +256,34 @@ const createControls = (scene) => {
   window.addEventListener('blur', onBlur);
   // Grab keyboard focus at boot: the dev dashboard only forwards keys typed inside the game frame.
   window.focus();
+  // ---- Mouse layer: inject synthetic arcade presses into the SAME pipeline ----
+  // Left click = confirm (P1_1), right click / context menu = back (P1_2).
+  // The pointer's position is resolved per-frame in pointerToArcade (below),
+  // which writes the equivalent stick direction for the hovered cell/option.
+  const onPointerDown = (e) => {
+    if (e.button === 0) {
+      if (!controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
+      controls.h.P1_1 = true;
+    } else if (e.button === 2) {
+      if (!controls.h.P1_2) controls.p.P1_2 = true, controls.n++;
+      controls.h.P1_2 = true;
+    }
+  };
+  const onPointerUp = (e) => {
+    if (e.button === 0) controls.h.P1_1 = false;
+    if (e.button === 2) controls.h.P1_2 = false;
+  };
+  const onContextMenu = (e) => e.preventDefault();
+  window.addEventListener('mousedown', onPointerDown);
+  window.addEventListener('mouseup', onPointerUp);
+  window.addEventListener('contextmenu', onContextMenu);
   scene.events.once('shutdown', () => {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
+    window.removeEventListener('mousedown', onPointerDown);
+    window.removeEventListener('mouseup', onPointerUp);
+    window.removeEventListener('contextmenu', onContextMenu);
   });
 
   return controls;
@@ -1877,6 +1901,19 @@ const screenPoint = (s, p) => {
   return { x: (p.x - c.worldView.x) * c.zoom, y: (p.y - c.worldView.y) * c.zoom };
 };
 
+// Screen point → world point (inverse of screenPoint).
+const worldPoint = (s, p) => {
+  const c = s.cameras.main;
+  return { x: p.x / c.zoom + c.worldView.x, y: p.y / c.zoom + c.worldView.y };
+};
+
+// World (screen-space) point → grid cell, inverse of toIso: x' = (px - OX)/TW*2 ...
+const isoToCell = (wx, wy) => {
+  const dx = wx - ISO_OX;
+  const dy = wy - ISO_OY;
+  return { x: Math.round((dx / TW) * 2 - dy / TH), y: Math.round((dx / TW) * 2 + dy / TH) };
+};
+
 function create() {
   this.c = createControls(this);
   this.gBg = this.add.graphics();
@@ -2165,8 +2202,171 @@ const selPlan = (s) => {
   return { a: s.sel.a, d: s.sel.d };
 };
 
+// ---- Mouse support ----
+// The pointer writes synthetic arcade presses into the same pipeline (controls.p),
+// so menus, aiming and sub-rounds all stay key-driven. Hover resolution per phase:
+//
+//   attract menus (mode/machine select)  → triangle/row under the cursor toggles
+//   S_CHOOSE (radial menu)               → hovered category/option highlights+selects
+//   S_AIM (strike/teleport/rayo)         → hovered reachable cell becomes sel.cur
+//   S_AIM directional                    → direction from mecha toward the cursor
+//   clash cards / throw                  → click-through (confirm is enough)
+//
+// Only hover→direction is synthesized here; clicks were wired in createControls.
+const pointerToArcade = (s) => {
+  const ptr = s.input.activePointer;
+  if (!ptr || (BOOT.mode === 'net' && BOOT.myIndex !== 0)) return;
+  const px = ptr.x;
+  const py = ptr.y;
+  if (px == null || py == null) return;
+
+  // --- Attract menus: mode rows (stg 1) and machine roster rows (stg 2) ---
+  if (s.md === MD_ATTRACT && s.stg > 0 && s.stg < 3) {
+    if (s.stg === 1) {
+      [0, 1].forEach((k) => {
+        const y = 296 + k * 66;
+        if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
+          s.mo = k;
+          s.sfx.tick();
+        }
+      });
+      return;
+    }
+    // stg 2: roster at x 408..776, rows every 42 from 214; left wireframe zone cycles too.
+    const n = MECHS.length;
+    let hit = -1;
+    for (let k = 0; k < n; k++) {
+      const y = 214 + k * 42;
+      if (px >= 408 && px <= 776 && py >= y - 15 && py <= y + 17) hit = k;
+    }
+    if (hit < 0 && px >= 40 && px <= 400 && py >= 150 && py <= 500) {
+      hit = M_max(0, M_min(n - 1, M_floor(((px - 40) / 360) * n)));
+    }
+    if (hit >= 0 && s.mi !== hit) s.mi = hit, s.sfx.tick();
+    return;
+  }
+
+  // --- Net lobby (stg 3): hover halves of MY panel cycle the machine cursor ---
+  if (s.md === MD_ATTRACT && s.stg === 3 && BOOT.mode === 'net' && BOOT.net && s.mj[BOOT.net.seat] < 0) {
+    const net = BOOT.net;
+    const cx = net.seat ? 590 : 210;
+    const inPanel = px >= cx - 150 && px <= cx + 150 && py >= 160 && py <= 370;
+    if (inPanel) {
+      const dir = px < cx ? -1 : 1;
+      const n = MECHS.length;
+      const next = (s.mi + dir + n) % n;
+      if (s.mi !== next) {
+        s.mi = next;
+        s.sfx.tick();
+      }
+    }
+    return;
+  }
+
+  // --- Sub-rounds: clash cards (hover a card) and grab-throw (quadrant) ---
+  if (s.md === S_PLAY && s.ph === S_CLASH && BOOT.myIndex === 0) {
+    const n = me(s).b ? 4 : 3;
+    const opts = CLASH_NAMES.slice(0, n);
+    const p = screenPoint(s, toIso((s.vw[0].gx + s.vw[1].gx) / 2, (s.vw[0].gy + s.vw[1].gy) / 2));
+    const cx = M_max(120, M_min(W - 120, p.x));
+    const cy = M_max(150, M_min(H - 170, p.y - 26));
+    const side = cx < 530 ? 1 : -1;
+    const cardX = side > 0 ? M_min(W - 174, cx + 88) : M_max(14, cx - 262);
+    const cardY = M_max(100, M_min(H - 170 - opts.length * 43, cy - 83));
+    opts.forEach((_, k) => {
+      const y = cardY + k * 43;
+      if (px >= cardX && px <= cardX + 160 && py >= y && py <= y + 38 && s.ci !== k) {
+        s.ci = k;
+        s.sfx.tick();
+      }
+    });
+    return;
+  }
+  if (s.md === S_PLAY && s.ph === Q_THROW && BOOT.myIndex === 0) {
+    const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
+    const ddx = px - p.x;
+    const ddy = py - p.y;
+    const dir = ddy < 0 ? (ddx < 0 ? 'N' : 'E') : ddx < 0 ? 'W' : 'S';
+    if (s.thD !== dir) {
+      s.thD = dir;
+      s.sfx.tick();
+    }
+    return;
+  }
+
+  // --- In-fight radial menu (S_CHOOSE) ---
+  if (s.md === S_PLAY && s.ph === S_CHOOSE && BOOT.myIndex === 0) {
+    const u = me(s);
+    const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
+    const cx = M_max(195, M_min(W - 195, p.x));
+    const cy = M_max(206, M_min(400, p.y - 30));
+    const dx = px - cx;
+    const dy = py - cy;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (!s.mp.o) {
+      // Categories: three plates; hovering one opens its column (single-level shortcut).
+      const cats = [[-78, -128], [78, -128], [0, 128]];
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(dx - cats[k][0]) < 54 && Math.abs(dy - cats[k][1]) < 14 && s.mp.col !== k) {
+          s.mp.col = k;
+          s.mp.row = M_min(s.mp.row, buildMenu(u)[k].length - 1);
+          s.sfx.tick();
+        }
+      }
+      return;
+    }
+    // Options along the active side: hover moves the row cursor.
+    const col = buildMenu(u)[s.mp.col];
+    const side = s.mp.col === 0 ? -1 : 1;
+    const stepA = M_min(0.42, 2.5 / col.length);
+    col.forEach((act, ri) => {
+      const a = 0.25 + (ri - (col.length - 1) / 2) * stepA;
+      const ox = cx + side * M_cos(a) * 132;
+      const oy = cy + M_sin(a) * 110;
+      if (Math.abs(px - ox) < 62 && Math.abs(py - oy) < 13 && s.mp.row !== ri) {
+        s.mp.row = ri;
+        s.sfx.tick();
+      }
+    });
+    return;
+  }
+
+  // --- Aiming: hover a reachable cell (tile actions: move/dodge/teleport/rayo) ---
+  if (s.md === S_PLAY && s.ph === S_AIM && BOOT.myIndex === 0) {
+    const act = ACTIONS[s.sel.a];
+    const w = worldPoint(s, { x: px, y: py });
+    const cell = isoToCell(w.x, w.y);
+    const key = cell.x + ',' + cell.y;
+    if (act.t === Q_TILE) {
+      if (!s.sel.v) return;
+      if (s.sel.v.has(key)) {
+        const cur = s.sel.cur;
+        if (!cur || cur.x !== cell.x || cur.y !== cell.y) {
+          s.sel.cur = cell;
+          s.sfx.tick();
+        }
+      }
+      return;
+    }
+    // Directional actions: the cursor quadrant picks the facing. Screen layout:
+    // N = up-left, E = up-right, S = down-right, W = down-left.
+    if (act.t === S_DIR) {
+      const u = me(s);
+      const p = screenPoint(s, toIso(u.gx, u.gy));
+      const ddx = px - p.x;
+      const ddy = py - p.y;
+      const dir = ddy < 0 ? (ddx < 0 ? 'N' : 'E') : ddx < 0 ? 'W' : 'S';
+      if (s.sel.d !== dir) {
+        s.sel.d = dir;
+        s.sfx.tick();
+      }
+    }
+  }
+};
+
 const handleInput = (s, time) => {
   const c = s.c;
+  pointerToArcade(s);
   const start = () => consumePressed(c, 'START1') || consumePressed(c, 'P1_1');
 
   if (s.md === MD_ATTRACT) {
@@ -3284,7 +3484,7 @@ const drawHud = (s, time) => {
         gw.setPosition(cx - c.x * 1.7, 320 - c.y * 1.7);
         drawMecha(gw, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], col, 0.35, 0, 0, S_IDLE, 0, 1, MECHS[s.mi].p);
       }
-      setT(ui.sel[k], mech >= 0 ? MECHS[mech].n : joined ? 'ELIGIENDO...' : 'ESPERANDO...');
+      setT(ui.sel[k], mech >= 0 ? MECHS[mech].n : joined ? MECHS[s.mi].n + '  ‹ ›' : 'ESPERANDO...');
       tint(ui.sel[k], mech >= 0 ? hex(MECHS[mech].p[1]) : '#c8ccd8');
       ui.sel[k].setPosition(cx, 386);
       // Pilot tag on a slab, M.S.B.S. header style: live usernames.
