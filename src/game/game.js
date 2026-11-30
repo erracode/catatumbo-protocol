@@ -1417,7 +1417,7 @@ const MECH_MODEL = [
   [-8, 4, 3, 12, 8, 20, 0.7, 0.6, 1], [8, 4, 3, 12, 8, 20, 0.7, 0.6, 1],
   [-8, 19, 0, 11, 22, 12, 0.72, 0.75, 2], [8, 19, 0, 11, 22, 12, 0.72, 0.75, 2],
   [-7, 39, 0, 10, 18, 11, 1.1, 1, 2], [7, 39, 0, 10, 18, 11, 1.1, 1, 2],
-  [0, 51, 0, 13, 7, 9, 0.85, 0.8, 0],
+  [0, 51, 0, 13, 7, 9, 0.85, 0.8, 1],
   [0, 63, 1, 22, 16, 13, 1.15, 0.8, 1], [0, 49, 5.5, 5, 5, 2, 1, 1, 4],
   [0, 63, -8, 16, 16, 6, 0.8, 0.8, 0],
   [-21, 66, 0, 14, 11, 15, 0.85, 0.8, 1], [21, 66, 0, 14, 11, 15, 0.85, 0.8, 1],
@@ -1872,7 +1872,7 @@ const setupCameras = (s) => {
   s.hc = s.cameras.add(0, 0, W, H);
   main.setBounds(0, 0, WORLD_W, WORLD_H).setDeadzone(64, 44).startFollow(s.cf, false, 0.09, 0.09);
   const fixed = Object.values(s.ui).flat().filter((o) => !s.ui.tags.includes(o));
-  main.ignore([s.gUi, s.gWire, s.gWire2, ...fixed]);
+  main.ignore([s.gUi, s.gWire, ...fixed]);
   s.hc.ignore([s.gBg, s.gMap, s.gFx, s.gUnits, s.gTop, s.gWire2, ...s.ui.tags]);
 };
 
@@ -1969,7 +1969,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })) });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene) });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2213,6 +2213,12 @@ const selPlan = (s) => {
 //   clash cards / throw                  → click-through (confirm is enough)
 //
 // Only hover→direction is synthesized here; clicks were wired in createControls.
+// Radial menu centre in screen space, shared by the renderer, the mouse layer and tests.
+const dialCenter = (s) => {
+  const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
+  return { x: M_max(195, M_min(W - 195, p.x)), y: M_max(206, M_min(400, p.y - 30)) };
+};
+
 const pointerToArcade = (s) => {
   const ptr = s.input.activePointer;
   if (!ptr || (BOOT.mode === 'net' && BOOT.myIndex !== 0)) return;
@@ -2297,9 +2303,9 @@ const pointerToArcade = (s) => {
   // --- In-fight radial menu (S_CHOOSE) ---
   if (s.md === S_PLAY && s.ph === S_CHOOSE && BOOT.myIndex === 0) {
     const u = me(s);
-    const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
-    const cx = M_max(195, M_min(W - 195, p.x));
-    const cy = M_max(206, M_min(400, p.y - 30));
+    const dc = dialCenter(s);
+    const cx = dc.x;
+    const cy = dc.y;
     const dx = px - cx;
     const dy = py - cy;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -2464,6 +2470,30 @@ const handleInput = (s, time) => {
     if (consumePressed(c, 'P1_D')) k[s.ip] = (k[s.ip] + 25) % 26;
     if ((consumePressed(c, 'P1_1') && ++s.ip > 2) || time > s.dl) saveScore(s);
     return;
+  }
+  // Quit prompt (fight only): O arms it, U confirms back to the title, anything else cancels.
+  // In net mode leaving mid-match would desync the room, so it is CPU-mode only.
+  if (s.qu && s.ph !== S_CLASH && s.ph !== Q_THROW) {
+    if (start()) {
+      s.qu = 0;
+      if (BOOT.net && BOOT.net.roomCode) {
+        try {
+          BOOT.net.publishLobby && BOOT.net.publishLobby('seat-' + BOOT.net.seat, { joined: false, mech: -1 });
+        } catch (e) {}
+      }
+      return resetMatch(s, MD_ATTRACT);
+    }
+    if (consumePressed(c, 'P1_2') || consumePressed(c, 'P1_3') || time > s.quDl) {
+      s.qu = 0;
+      s.sfx.tick();
+    }
+    return clearPressed(c);
+  }
+  if (consumePressed(c, 'P1_3') && s.md === S_PLAY && s.ph !== 'over' && !BOOT.net) {
+    s.qu = 1;
+    s.quDl = time + 5000;
+    s.sfx.blip();
+    return clearPressed(c);
   }
   // Clash: the stick moves through the cards like the menu; U (or the clock) commits.
   if (s.ph === S_CLASH) {
@@ -3247,6 +3277,10 @@ const drawHud = (s, time) => {
   let hint = '';
   if (play && aiming && s.ph === S_CHOOSE) {
     ph = s.mp.o ? 'ELIGE ACCION' : 'ELIGE MENU';
+    // Disabled special: explain the missing charge instead of a silent tick.
+    if (s.mp.o && SPECIAL_ACTS.includes(s.sel.a) && !canUse(us[0], s.sel.a)) {
+      hint = s.sel.a === Q_VENT ? 'REQUIERE 20 GUTS' : 'SIN CARGAS — USA REPARAR CON GUTS LLENO';
+    }
   } else if (play && aiming) {
     ph = 'APUNTA ' + ACTIONS[s.sel.a].n;
     hint = 'U: CONFIRMAR   I: VOLVER';
@@ -3279,9 +3313,9 @@ const drawHud = (s, time) => {
 
   const items = [];
   if (play && aiming && s.ph === S_CHOOSE) {
-    const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
-    const cx = M_max(195, M_min(W - 195, p.x));
-    const cy = M_max(206, M_min(400, p.y - 30));
+    const dc = dialCenter(s);
+    const cx = dc.x;
+    const cy = dc.y;
     // Radial dial: categories sit on the upper ring; actions spread along the active side,
     // ~32px apart so every plate breathes. The mecha stays visible in the centre.
     const fullMenu = buildMenu(us[0]);
@@ -3616,6 +3650,8 @@ const drawHud = (s, time) => {
   setT(ui.press, press);
   // Delay the wait banner so a turn that resolves in under 250 ms never flashes it.
   setT(ui.wait, play && s.wt && s.time.now - s.wtS > 250 ? s.wt : '');
+  // Quit prompt overlays the wait banner slot when armed.
+  if (s.qu) setT(ui.wait, 'SALIR AL MENU?  U = SI   I = NO');
 };
 
 // Boot last: every helper above is initialised before Phaser can call create().
