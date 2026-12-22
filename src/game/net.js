@@ -47,6 +47,10 @@ const STATE_RESULT = 'cp:result';
 const STATE_LOBBY = 'cp:lobby';
 const STATE_START = 'cp:start';
 
+// Neutral clash pick used when the guest never answers. Mirrors CLASH_PICKS[0] in
+// game.js ('thrust'), which is what the local UI commits on its own timeout.
+const CLASH_PICKS_FALLBACK = 'thrust';
+
 // Default Playroom gameId for this game. ?gameId= still wins if present.
 const DEFAULT_GAME_ID = '9zfQpYpu1MrPWjldLTfD';
 
@@ -291,9 +295,20 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     // (seat 1) throw direction and clash pick over RPC.
     async runHostTurn() {
       const plans = await api.waitBothPlans();
+      // RPC.call() has no built-in timeout. Without one, a guest that dropped mid-turn
+      // (or whose scene left S_CLASH on its own clock) leaves the host awaiting forever,
+      // and the host's own sub-round clock has already stopped. Fall back to a neutral
+      // answer so the turn always resolves. A null throw direction is NOT safe: the
+      // resolver indexes DIRS[dir], so fall back to the thrower's own facing instead.
+      const rpcWithFallback = (name, fallback, ms = 8000) =>
+        Promise.race([
+          RPC.call(name, { seq }, RPC.Mode.OTHERS),
+          new Promise((res) => setTimeout(() => res(fallback), ms)),
+        ]).catch(() => fallback);
       const hooks = {
-        guestThrowDir: async () => RPC.call(RPC_THROW, { seq }, RPC.Mode.OTHERS),
-        guestClashPick: async () => RPC.call(RPC_CLASH, { seq }, RPC.Mode.OTHERS),
+        // The thrower is always the guest (seat 1) here, so 'E' is its default facing.
+        guestThrowDir: () => rpcWithFallback(RPC_THROW, 'E'),
+        guestClashPick: () => rpcWithFallback(RPC_CLASH, CLASH_PICKS_FALLBACK),
       };
       const result = await turn.run(plans, hooks);
       api.broadcast(result.segments);

@@ -150,6 +150,32 @@ const check = (name, cond, extra) => {
   );
   check('no fatal errors', errors.length === 0, errors);
 
+  // Idle guard in net must auto-pass, never reset the scene. A local resetMatch() would
+  // drop only THIS client to attract while the rival keeps playing, desyncing the room.
+  log('idle: forcing the guard on the guest');
+  const beforeIdle = await info(guest.page);
+  await guest.page.evaluate(() => window.__forceIdle && window.__forceIdle()).catch(() => {});
+  // The guard fires on the next update and submits a wait plan. The host must also plan
+  // for the turn to resolve, so drive it too - the point is that the idle guest still
+  // contributes a plan and stays in the room instead of dropping to attract.
+  let idleOk = false;
+  let afterIdle = null;
+  for (let i = 0; i < 24; i++) {
+    await host.page.evaluate(() => window.__forcePlan && window.__forcePlan({ a: 'wait' })).catch(() => {});
+    await sleep(500);
+    afterIdle = await info(guest.page);
+    // Still in play (not dropped to attract) and the turn advanced.
+    if (afterIdle && afterIdle.md === 'play' && beforeIdle && afterIdle.rt > beforeIdle.rt) {
+      idleOk = true;
+      break;
+    }
+  }
+  check(
+    'an idle online player auto-passes instead of dropping the room',
+    idleOk,
+    { before: beforeIdle && { md: beforeIdle.md, rt: beforeIdle.rt }, after: afterIdle && { md: afterIdle.md, rt: afterIdle.rt } }
+  );
+
   // Lobby machine picks must survive into the fight. Each client locks a DIFFERENT
   // machine; resetMatch() used to overwrite the rival's palette with the CPU roster,
   // so every online opponent was repainted as the first machine.

@@ -1985,6 +1985,8 @@ function create() {
     // Answer sub-round UIs deterministically (throw direction / clash pick).
     window.__forceThrow = (dir) => { if (scene.thR) scene.thR(dir); };
     window.__forceClash = (pick) => { if (scene.clR) scene.clR(pick); };
+    // Force the idle guard to fire on the next update (net auto-pass test).
+    window.__forceIdle = () => { scene.id = 0; scene.wa = 1; };
     // End the current match immediately (rematch / disconnect tests).
     window.__forceEnd = () => {
       if (scene.q) {
@@ -2145,6 +2147,22 @@ const idleGuard = (s, time) => {
     }
   }
   if (time <= s.id) return false;
+  // Online, resetting the scene here would desync the room: only THIS client would
+  // drop to attract while the rival keeps playing, and the host would then wait forever
+  // for a plan from a client that already left the match. Instead, auto-pass: submit a
+  // wait plan so the turn resolves and the present player keeps playing. The 45 s
+  // warning still shows, so an idle player sees what is happening.
+  if (BOOT.mode === 'net') {
+    if (s.wa) {
+      s.wa = 0;
+      s.id = time + 45000;
+      if (s.ph === S_CHOOSE || s.ph === S_AIM) lockP1(s, WAIT_PLAN);
+      return true;
+    }
+    s.wa = 1;
+    s.id = time + 10000;
+    return true;
+  }
   if (s.wa) resetMatch(s, MD_ATTRACT);
   else {
     s.wa = 1;
