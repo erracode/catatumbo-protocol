@@ -84,16 +84,16 @@ const check = (name, cond, extra) => {
   const info = async (p) => p.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
 
   // Lobby: both seats lock a machine; the host fires the start signal automatically.
-  // The host also seeds the guest's seat so a single-context run cannot deadlock.
+  // The host also seeds the guest's seat so a single-context run cannot deadlock. The
+  // seed is local, so the 250 ms lobby poll can overwrite it before the guest's own
+  // confirmMech propagates - re-nudge on every poll instead of relying on one shot.
   log('lobby: confirming machines');
-  await host.page.evaluate(() => window.__lobby && window.__lobby(0, 2)).catch(() => {});
-  await guest.page.evaluate(() => window.__lobby && window.__lobby(2)).catch(() => {});
-
-  // Wait for the match to actually start on BOTH clients.
   let started = false;
   let hi = null;
   let gi = null;
   for (let i = 0; i < 30; i++) {
+    await guest.page.evaluate(() => window.__lobby && window.__lobby(2)).catch(() => {});
+    await host.page.evaluate(() => window.__lobby && window.__lobby(0, 2)).catch(() => {});
     await sleep(700);
     hi = await info(host.page);
     gi = await info(guest.page);

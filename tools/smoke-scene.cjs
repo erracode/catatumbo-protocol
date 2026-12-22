@@ -133,7 +133,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(
-  raw + '\n;globalThis.__api = { create, update, config, BOOT, CpuController, resetMatch, MECHS, MECH_PALS, drawMap, newState, resolveClash, resolveTurn, resolveThrow, playEvents };',
+  raw + '\n;globalThis.__api = { create, update, config, BOOT, CpuController, resetMatch, MECHS, MECH_PALS, drawMap, newState, resolveClash, resolveTurn, resolveThrow, playEvents, pointerToArcade, dialCenter, screenPoint, toIso };',
   ctx,
 );
 const S = ctx.__api; // lexical top-level consts are NOT global-object props; read them via the closing script
@@ -295,6 +295,80 @@ const ok = (name, cond) => {
     () => win.__forceThrow('E'),
     'throw',
   );
+
+  // Mouse layer: pointerToArcade() is the whole mouse pipeline (commit d8ae567 shipped it
+  // with no coverage). Drive the real pointer and assert the cursor actually moves.
+  const setPtr = (x, y) => {
+    scene.input.activePointer.x = x;
+    scene.input.activePointer.y = y;
+  };
+
+  // Radial menu: hovering an option moves the row cursor.
+  await enterFight();
+  let mouseOk = false;
+  for (let i = 0; i < 400 && scene.ph !== 'choose'; i++) {
+    press('l');
+    await tick(40);
+  }
+  if (scene.ph === 'choose') {
+    // Open the first category, then hover along its options.
+    scene.mp.o = 1;
+    scene.mp.col = 0;
+    const before = scene.mp.row;
+    const dc = S.dialCenter(scene);
+    // Sweep the whole active column band: at least one hover must move the row cursor.
+    for (let dy = -110; dy <= 110 && scene.mp.row === before; dy += 6) {
+      setPtr(dc.x - 132, dc.y + dy);
+      S.pointerToArcade(scene);
+    }
+    mouseOk = scene.mp.row !== before;
+  }
+  ok('mouse hover moves the radial menu cursor', mouseOk);
+
+  // Throw quadrant must be measured from the LOCAL seat. In net mode the guest is
+  // seat 1, so aiming from vw[0] would mirror the direction.
+  // The assertion is DISCRIMINATING: the pointer is placed so that reading the quadrant
+  // from seat 0 and from seat 1 yield different answers.
+  const throwSeatOk = (() => {
+    const saved = S.BOOT.myIndex;
+    try {
+      scene.md = 'play';
+      scene.ph = 'throw';
+      // Cells must differ in (y - x): that is what toIso turns into vertical offset.
+      // (4,4) and (14,6) are on different iso rows, so the two seats disagree.
+      scene.vw[0].gx = 4; scene.vw[0].gy = 4;
+      scene.vw[1].gx = 14; scene.vw[1].gy = 6;
+
+      const p0 = S.screenPoint(scene, S.toIso(4, 4));
+      const p1 = S.screenPoint(scene, S.toIso(14, 6));
+
+      // Pointer midway in X between the two mechas, slightly above both. From seat 1
+      // that is up-left ('N'); from seat 0 it is up-right ('E').
+      const px = (p0.x + p1.x) / 2;
+      const py = Math.min(p0.y, p1.y) - 40;
+      setPtr(px, py);
+
+      S.BOOT.myIndex = 1;
+      scene.thD = '';
+      S.pointerToArcade(scene);
+      const seat1Dir = scene.thD;
+
+      // What the buggy version (always vw[0]) would have produced.
+      const buggyDir = (() => {
+        const ddx = px - p0.x;
+        const ddy = py - p0.y;
+        return ddy < 0 ? (ddx < 0 ? 'N' : 'E') : ddx < 0 ? 'W' : 'S';
+      })();
+
+      // The two must disagree, otherwise this test proves nothing.
+      if (seat1Dir === buggyDir) return false;
+      return seat1Dir === 'N';
+    } finally {
+      S.BOOT.myIndex = saved;
+      scene.ph = 'choose';
+    }
+  })();
+  ok('throw quadrant resolves from the local seat (not vw[0])', throwSeatOk);
 
   console.log('matches finished:', finished, '/ 20   phases seen:', [...seen].sort().join(' '));
   if (failed) { console.log('SMOKE FAIL: ' + failed + ' assertion(s) failed'); process.exitCode = 1; }

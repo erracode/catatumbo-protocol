@@ -65,12 +65,13 @@ const check = (name, cond, extra) => {
 
   // --- Start the match for real: both seats lock a machine, host fires the start ---
   // __lobby(mine, theirs) confirms our machine and, on the host, seeds the rival seat
-  // and nudges tryStart(). Without this the scene stays in the attract lobby forever.
-  await host.page.evaluate(() => window.__lobby(0, 1)).catch(() => {});
-  await guest.page.evaluate(() => window.__lobby(1)).catch(() => {});
-
+  // and nudges tryStart(). The seeding is local, so the lobby subscription (250 ms)
+  // can overwrite mj[1] before the guest's own confirmMech propagates through the
+  // shared state - re-nudge every iteration instead of betting on one shot.
   let started = false;
   for (let i = 0; i < 60; i++) {
+    await guest.page.evaluate(() => window.__lobby && window.__lobby(1)).catch(() => {});
+    await host.page.evaluate(() => window.__lobby && window.__lobby(0, 1)).catch(() => {});
     const [hi, gi] = await Promise.all([info(host.page), info(guest.page)]);
     if (hi && gi && hi.md === 'play' && gi.md === 'play') { started = true; break; }
     await sleep(500);

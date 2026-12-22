@@ -2302,7 +2302,10 @@ const pointerToArcade = (s) => {
     return;
   }
   if (s.md === S_PLAY && s.ph === Q_THROW) {
-    const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
+    // The thrower is the LOCAL pilot, so the quadrant must be measured from our own
+    // mecha: online the guest is seat 1 and vw[0] is the rival's position.
+    const m = s.vw[meIdx()];
+    const p = screenPoint(s, toIso(m.gx, m.gy));
     const ddx = px - p.x;
     const ddy = py - p.y;
     const dir = ddy < 0 ? (ddx < 0 ? 'N' : 'E') : ddx < 0 ? 'W' : 'S';
