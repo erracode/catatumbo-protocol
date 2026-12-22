@@ -1724,8 +1724,44 @@ import Base from '../layouts/Base.astro';
     '07 / 07 • GAMEPLAY',
   ];
 
+  // updateScrollStory() runs once per animation frame, so its DOM lookups are cached
+  // instead of re-queried ~60x/s. The page is static: these nodes never get replaced.
+  let scrollDom: {
+    track: HTMLElement | null;
+    bar: HTMLElement | null;
+    zones: HTMLElement[];
+    hudLabel: HTMLElement | null;
+    btnLid: HTMLElement | null;
+  } | null = null;
+
+  function scrollNodes() {
+    // Only cache once the page is actually laid out: a call before the scroll track
+    // exists must not freeze a null into the cache forever.
+    if (!scrollDom) {
+      const track = document.getElementById('scroll-track');
+      if (!track) {
+        return {
+          track: null,
+          bar: null,
+          zones: [],
+          hudLabel: null,
+          btnLid: null,
+        };
+      }
+      scrollDom = {
+        track,
+        bar: document.getElementById('scroll-progress-bar'),
+        zones: Array.from(document.querySelectorAll<HTMLElement>('.zone-copy')),
+        hudLabel: document.getElementById('hud-stage-label'),
+        btnLid: document.getElementById('btn-manual-lid'),
+      };
+    }
+    return scrollDom;
+  }
+
   function updateScrollStory() {
-    const track = document.getElementById('scroll-track');
+    const dom = scrollNodes();
+    const track = dom.track;
     if (!track) return;
 
     const docEl = document.documentElement;
@@ -1733,7 +1769,7 @@ import Base from '../layouts/Base.astro';
     const maxScroll = Math.max(1, docEl.scrollHeight - window.innerHeight);
     const progress = Math.max(0, Math.min(1, scrollTop / maxScroll));
 
-    const bar = document.getElementById('scroll-progress-bar');
+    const bar = dom.bar;
     if (bar) bar.style.width = `${(progress * 100).toFixed(1)}%`;
 
     if (!isDragging) {
@@ -1773,21 +1809,18 @@ import Base from '../layouts/Base.astro';
     }
 
     // Overlays de zona: solo el activo visible.
-    const zones = document.querySelectorAll<HTMLElement>('.zone-copy');
-    zones.forEach((el) => {
+    for (const el of dom.zones) {
       el.classList.toggle('is-active', Number(el.dataset.stop) === activeStop);
-    });
+    }
 
-    const hudLabel = document.getElementById('hud-stage-label');
-    if (hudLabel) hudLabel.textContent = STAGE_NAMES[activeStop];
+    if (dom.hudLabel) dom.hudLabel.textContent = STAGE_NAMES[activeStop];
 
     // BGM runs its own auto-cycle (title vamp <-> combat), enabled once at boot;
     // scrolling must not override it.
 
     const effectiveLid = manualLidOverride !== null ? (manualLidOverride ? -2.15 : 0) : targetPose.lidAngle;
-    const btnLid = document.getElementById('btn-manual-lid');
-    if (btnLid) {
-      btnLid.textContent = effectiveLid < -0.5 ? 'CERRAR TAPA' : 'ABRIR / CERRAR TAPA';
+    if (dom.btnLid) {
+      dom.btnLid.textContent = effectiveLid < -0.5 ? 'CERRAR TAPA' : 'ABRIR / CERRAR TAPA';
     }
   }
 
