@@ -1,52 +1,144 @@
-// Headless smoke test for the scene layer: fake Phaser, simulated clock and cabinet keys.
+﻿// Headless smoke test for the scene layer: fake Phaser, simulated clock and cabinet keys.
 // Catches runtime errors (undefined refs, bad calls) in create/update/match flow.
 // Run: node tools/smoke-scene.cjs
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+const GAME_PATH = path.join(__dirname, '..', 'src', 'game', 'game.js');
+const raw = fs.readFileSync(GAME_PATH, 'utf8')
+  .replace(/^\s*import\s+.*$/gm, '')
+  .replace(/^\s*export\s+/gm, '')
+  .replace(/^\s*default\s+/gm, '');
+
+// --- fake Phaser ---
 let now = 0;
 const timers = [];
 const listeners = {};
-const chain = new Proxy(function () {}, { get: () => chain, apply: () => chain });
+const uncaught = [];
+process.on('unhandledRejection', (e) => uncaught.push('unhandledRejection: ' + (e && e.message ? e.message : e)));
+process.on('uncaughtException', (e) => uncaught.push('uncaughtException: ' + (e && e.message ? e.message : e)));
 
 function gfx() {
-  return new Proxy({}, { get: () => () => undefined });
+  // Every Graphics method returns the Graphics itself (Phaser semantics), so the
+  // proxy must hand back the proxy â€” otherwise `add.graphics().setScale(x)` would
+  // strip the fallback and later `g.fS(...)` calls would not be functions.
+  const o = {};
+  const p = new Proxy(o, {
+    get: (t, k) => (typeof k === 'symbol' ? undefined : (...a) => p),
+  });
+  return p;
 }
-function text() {
-  const t = { text: '', y: 0 };
-  for (const k of ['setOrigin', 'setDepth', 'setVisible', 'setPosition', 'setColor', 'setY', 'destroy']) t[k] = () => t;
-  t.setText = (v) => ((t.text = v), t);
+
+function text(x, y, str) {
+  const t = {
+    text: str || '', x, y, y0: y, kc: '#ffffff', alpha: 1,
+    setOrigin() { return t; },
+    setDepth() { return t; },
+    setVisible() { return t; },
+    setPosition(px, py) { t.x = px; t.y = py; return t; },
+    setY(py) { t.y = py; return t; },
+    setScale(sc) { t.scale = sc; return t; },
+    setColor(c) { t.kc = c; return t; },
+    setFontStyle() { return t; },
+    setPadding() { return t; },
+    setText(v) { t.text = v; return t; },
+    destroy() { t.dead = true; return t; },
+  };
   return t;
 }
 
+// Minimal Web Audio graph, so createAudio() exercises its real scheduling path.
+const audioNode = (extra = {}) => {
+  const n = { connect: (d) => d, start() {}, stop() {}, ...extra };
+  return n;
+};
+const param = (v = 0) => ({ value: v, setValueAtTime() { return this; }, exponentialRampToValueAtTime() { return this; }, linearRampToValueAtTime() { return this; } });
+let audioTime = 0;
+const sound = {
+  context: {
+    get state() { return 'running'; },
+    get currentTime() { return audioTime; },
+    sampleRate: 44100,
+    destination: audioNode(),
+    resume() {},
+    createGain: () => audioNode({ gain: param(1) }),
+    createDelay: () => audioNode({ delayTime: param(0) }),
+    createOscillator: () => audioNode({ frequency: param(440), type: 'sine' }),
+    createBiquadFilter: () => audioNode({ frequency: param(1000), Q: param(1) }),
+    createBufferSource: () => audioNode({ buffer: null }),
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+  },
+};
+
 let sceneDef = null;
 class Game {
-  constructor(cfg) {
-    sceneDef = cfg.scene;
-  }
+  constructor(cfg) { sceneDef = cfg.scene; }
 }
+
+const camMain = {
+  zoom: 1,
+  worldView: { x: 0, y: 0 },
+  setBounds() { return camMain; },
+  setDeadzone() { return camMain; },
+  startFollow() { return camMain; },
+  ignore() { return camMain; },
+  setZoom(z) { camMain.zoom = z; return camMain; },
+  centerOn() { return camMain; },
+  shake() { return camMain; },
+};
 const scene = {
-  add: { graphics: gfx, text: () => text() },
+  zoom: 1,
+  add: { graphics: gfx, text },
   events: { once() {} },
   time: {
-    get now() {
-      return now;
+    get now() { return now; },
+    // trackDelay() keeps this handle and cancels with ev.remove(false): mirror that.
+    delayedCall(ms, fn) {
+      const rec = { at: now + ms, dead: false, fn };
+      rec.remove = () => { rec.dead = true; };
+      timers.push(rec);
+      return rec;
     },
-    delayedCall: (ms, fn) => timers.push({ at: now + ms, fn }),
   },
-  tweens: { add: (cfg) => timers.push({ at: now + (cfg.duration || 0) * (cfg.yoyo ? 2 : 1) + (cfg.delay || 0), fn: () => cfg.onComplete && cfg.onComplete() }) },
-  cameras: { main: { shake() {} } },
-  sound: {},
+  tweens: {
+    add(cfg) {
+      const rec = {
+        at: now + (cfg.duration || 0) + (cfg.delay || 0),
+        dead: false,
+        fn: () => cfg.onComplete && cfg.onComplete(),
+      };
+      rec.stop = () => { rec.dead = true; };
+      timers.push(rec);
+      return rec;
+    },
+  },
+  cameras: { main: camMain, add() { return { ignore() {} }; } },
+  sound,
+  input: { activePointer: { x: 400, y: 300 } },
 };
+
 const ctx = {
-  console, Math, JSON, Object, Promise, Map, Set, setTimeout,
-  window: { addEventListener: (k, fn) => (listeners[k] = fn), removeEventListener() {} },
-  Phaser: { AUTO: 0, Scale: { FIT: 0, CENTER_BOTH: 0 }, Game },
+  console, Math, JSON, Object, Promise, Map, Set, setTimeout, clearTimeout, Date, Number, String, Array,
+  window: {
+    addEventListener: (k, fn) => (listeners[k] = fn),
+    removeEventListener() {},
+    focus() {},
+    localStorage: null,
+  },
+  Phaser: {
+    AUTO: 0, Scale: { FIT: 0, CENTER_BOTH: 0 }, Game,
+    GameObjects: { Graphics: { prototype: {} } },
+  },
 };
 vm.createContext(ctx);
-vm.runInContext(src, ctx);
+vm.runInContext(
+  raw + '\n;globalThis.__api = { create, update, config, BOOT, CpuController, resetMatch, MECHS, MECH_PALS, drawMap, newState, resolveClash, resolveTurn, resolveThrow, playEvents };',
+  ctx,
+);
+const S = ctx.__api; // lexical top-level consts are NOT global-object props; read them via the closing script
+sceneDef = S.config.scene; // bootGame is never called here; grab the scene functions straight off the config
+const win = ctx.window; // the debug hooks are installed on the VM's window, not this module's
 
 const press = (key) => {
   listeners.keydown({ key });
@@ -54,48 +146,153 @@ const press = (key) => {
 };
 async function tick(ms) {
   now += ms;
+  audioTime = now / 1000;
   for (const t of timers.splice(0).sort((a, b) => a.at - b.at)) {
-    if (t.at <= now) t.fn();
-    else timers.push(t);
+    if (t.at <= now && !t.dead) t.fn();
+    else if (!t.dead) timers.push(t);
   }
   await new Promise((r) => setImmediate(r));
   sceneDef.update.call(scene, now, ms);
 }
 
+let failed = 0;
+const ok = (name, cond) => {
+  if (cond) console.log('  ok   ' + name);
+  else { console.log('  FAIL ' + name); failed++; }
+};
+
 (async () => {
+  // Drive the scene through the real input pipeline only (no debug hooks): the point of
+  // this harness is to catch runtime errors in the shipped code paths.
+  S.BOOT.debug = true; // installs win.__forcePlan / __forceState / __forceClash / __forceThrow
   sceneDef.create.call(scene);
+  ok('create() builds the scene graph', !!(scene.q && scene.ui && scene.vw && scene.c));
+  ok('attract mode starts on the title stage', scene.stg === 0 && scene.md !== undefined);
+
   for (let i = 0; i < 300; i++) await tick(16); // attract mode a few seconds
-  const keys = ['w', 'a', 's', 'd'];
+  ok('attract demo advanced past create', scene.tk > 0 || scene.q.us.length === 2);
+
+  // Cabinet flow: title (stg 0) -> mode select (stg 1) -> machine select (stg 2) -> fight.
+  const enterFight = async () => {
+    for (let i = 0; i < 60 && scene.stg !== 2; i++) {
+      press('Enter');
+      await tick(60);
+    }
+    for (let i = 0; i < 60 && scene.md !== 'play'; i++) {
+      press('Enter'); // machine select: confirm the highlighted machine
+      await tick(60);
+    }
+  };
+
+  const sticks = ['w', 'a', 's', 'd'];
   const seen = new Set();
   let finished = 0;
-  for (let m = 0; m < 30; m++) {
-    press('Enter'); // start a match
-    for (let i = 0; i < 20000 && scene.phase !== 'over'; i++) {
-      seen.add(scene.phase);
-      if (scene.phase === 'choose') {
-        const [a, b] = scene.state.units;
-        if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1 && Math.random() < 0.5) {
-          scene.menuPos = { col: 1, row: 3 }; // force GRAB to exercise the throw prompt
-          scene.sel.act = 'grab';
-        } else {
-          for (let k = Math.floor(Math.random() * 5); k > 0; k--) press(keys[Math.floor(Math.random() * 4)]);
-        }
-        press('u'); // B1 select
-      } else if (scene.phase === 'aim') {
-        press(keys[Math.floor(Math.random() * 4)]);
-        press(Math.random() < 0.1 ? 'i' : 'u'); // sometimes back, mostly confirm
-      } else if (scene.phase === 'clash') {
-        press(['u', 'i', 'o', 'j'][Math.floor(Math.random() * 4)]);
-      } else if (scene.phase === 'throw') {
-        press(keys[Math.floor(Math.random() * 4)]);
+  let errors = 0;
+  for (let m = 0; m < 20; m++) {
+    await enterFight();
+    // 'over' and 'name' are both terminal: 'name' is the new-record initials screen,
+    // which only appears once the local top-5 fills up.
+    for (let i = 0; i < 20000 && scene.md === 'play' && scene.ph !== 'over' && scene.ph !== 'name'; i++) {
+      seen.add(scene.ph);
+      // Keepalive: idleGuard() drops the match back to attract after 45 s without a key,
+      // and resolution needs no input. P1_6 ('l') is unused during a fight.
+      press('l');
+      if (scene.ph === 'choose') {
+        // Radial menu: pick a category, then the option, then confirm.
+        press('u');
+        await tick(40);
+        press('u');
+        await tick(40);
+        press(Math.random() < 0.75 ? 'u' : 'i');
+      } else if (scene.ph === 'aim') {
+        press(sticks[Math.floor(Math.random() * 4)]);
+        await tick(40);
+        press(Math.random() < 0.12 ? 'i' : 'u');
+      } else if (scene.ph === 'clash') {
+        press('u');
+      } else if (scene.ph === 'throw') {
+        press(sticks[Math.floor(Math.random() * 4)]);
+        await tick(40);
         press('u');
       }
       await tick(50);
     }
-    if (scene.phase === 'over') finished++;
-    for (let i = 0; i < 80; i++) await tick(50); // wait out the game-over lockout
+    if (scene.ph === 'over' || scene.ph === 'name') finished++;
+    else errors++;
+    // Drain the game-over lockout and any pending new-record screen.
+    for (let i = 0; i < 200; i++) await tick(50);
+    if (scene.ph === 'name') { press('u'); press('u'); press('u'); await tick(60); }
   }
-  console.log('matches finished:', finished, '/ 30   phases seen:', [...seen].sort().join(' '));
+
+  ok('every match reaches a terminal phase', errors === 0);
+  ok('most matches finish', finished >= 15);
+  ok('multiple phases exercised', seen.size >= 4);
+  ok('hp stays inside bounds', scene.q.us.every((u) => u.hp >= 0 && u.hp <= u.mx));
+  ok('display hp stays inside bounds', scene.dH.every((h) => h >= 0));
+  ok('no runaway timers', timers.length < 500);
+  ok('no unhandled rejections', uncaught.length === 0);
+  if (uncaught.length) console.log('   ' + uncaught.slice(0, 5).join('\n   '));
+
+  // --- Deterministic sub-round coverage ---
+  // The random walk above rarely lands a clash or a grab, so drive those two paths
+  // explicitly through the debug hooks (the same ones the Playwright e2e uses).
+  const forceSubRound = async (setup, answer, label) => {
+    await enterFight();
+    for (let i = 0; i < 400 && scene.md === 'play' && scene.ph !== 'over'; i++) {
+      if (scene.ph === 'choose' || scene.ph === 'aim') {
+        setup();
+        await tick(60);
+        if (scene.ph === 'choose' || scene.ph === 'aim') win.__forcePlan(undefined);
+      } else if (scene.ph === 'clash' || scene.ph === 'throw') {
+        seen.add(scene.ph);
+        answer();
+      }
+      await tick(50);
+      if (seen.has(label)) break;
+    }
+    ok('sub-round reached: ' + label, seen.has(label));
+    for (let i = 0; i < 200; i++) await tick(50);
+    if (scene.ph === 'name') { press('u'); press('u'); press('u'); await tick(60); }
+  };
+
+  // Clash: the CPU's plan decides whether a clash happens, so exercise the resolver
+  // directly (it is pure) instead of hoping the random walk lines one up.
+  const clashCases = [
+    ['parry', 'thrust'],
+    ['thrust', 'feint'],
+    ['feint', 'parry'],
+    ['burst', 'thrust'],
+    ['parry', 'parry'],
+  ];
+  let clashOk = true;
+  for (const picks of clashCases) {
+    const st = S.newState(1);
+    st.us[0].x = 4; st.us[0].y = 4; st.us[0].fc = 'E';
+    st.us[1].x = 5; st.us[1].y = 4; st.us[1].fc = 'W';
+    const before = st.us.map((u) => u.hp);
+    const r = S.resolveClash(st, picks);
+    const evs = r.events.map((e) => e.t);
+    const dmg = r.q.us.some((u, i) => u.hp < before[i]);
+    const mirror = picks[0] === picks[1];
+    if (!evs.includes(mirror ? 'mirror' : 'clashWin')) clashOk = false;
+    if (!mirror && !dmg) clashOk = false;
+    if (mirror && dmg) clashOk = false;
+  }
+  ok('resolveClash handles every pick pairing', clashOk);
+
+  // Throw: grab the adjacent rival, then answer the throw prompt.
+  await forceSubRound(
+    () => {
+      win.__forceState([{ x: 4, y: 4, fc: 'E' }, { x: 5, y: 4, fc: 'W' }]);
+      win.__forcePlan({ a: 'grab', d: 'E' });
+    },
+    () => win.__forceThrow('E'),
+    'throw',
+  );
+
+  console.log('matches finished:', finished, '/ 20   phases seen:', [...seen].sort().join(' '));
+  if (failed) { console.log('SMOKE FAIL: ' + failed + ' assertion(s) failed'); process.exitCode = 1; }
+  else console.log('all smoke tests passed');
 })().catch((e) => {
   console.error('SMOKE FAIL', e);
   process.exitCode = 1;

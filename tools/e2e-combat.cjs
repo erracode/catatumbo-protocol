@@ -1,5 +1,5 @@
-// Combat integration test: forces grab and clash scenarios in an online match and
-// verifies both clients stay in sync (HP + positions) after resolution.
+// Combat integration test: starts a real online match, forces grab and clash
+// scenarios, and asserts both clients stay in sync (HP + positions) after resolution.
 // Run: node tools/e2e-combat.cjs
 const { chromium } = require('playwright');
 
@@ -7,6 +7,12 @@ const GAME_ID = process.env.GAME_ID || '9zfQpYpu1MrPWjldLTfD';
 const BASE = process.env.BASE_URL || 'http://localhost:4321';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[e2e]', ...a);
+
+let failures = 0;
+const check = (name, cond, extra) => {
+  if (cond) log('  ok   ' + name);
+  else { log('  FAIL ' + name + (extra ? ' :: ' + extra : '')); failures++; }
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -42,28 +48,35 @@ const log = (...a) => console.log('[e2e]', ...a);
   await guest.page.goto(`${BASE}/play?mode=net&gameId=${GAME_ID}&r=${room}&debug=1`, { waitUntil: 'commit' });
   await sleep(5000);
 
-  for (let i = 0; i < 15; i++) {
-    const ready = await Promise.all([
+  const info = async (p) => p.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
+
+  // Wait for the debug hooks (they only exist once create() ran with ?debug=1).
+  let ready = false;
+  for (let i = 0; i < 20; i++) {
+    const r = await Promise.all([
       host.page.evaluate(() => typeof window.__forcePlan === 'function').catch(() => false),
       guest.page.evaluate(() => typeof window.__forcePlan === 'function').catch(() => false),
     ]);
-    if (ready[0] && ready[1]) { log('both ready'); break; }
+    if (r[0] && r[1]) { ready = true; break; }
     await sleep(800);
   }
+  check('both clients expose the debug hooks', ready);
+  if (!ready) { await browser.close(); process.exit(1); }
 
-  const info = async (p) => p.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
+  // --- Start the match for real: both seats lock a machine, host fires the start ---
+  // __lobby(mine, theirs) confirms our machine and, on the host, seeds the rival seat
+  // and nudges tryStart(). Without this the scene stays in the attract lobby forever.
+  await host.page.evaluate(() => window.__lobby(0, 1)).catch(() => {});
+  await guest.page.evaluate(() => window.__lobby(1)).catch(() => {});
 
-  // Poll both pages; whenever either shows a throw/clash UI, answer it.
-  const answerSubRounds = async (rounds = 20, throwDir = 'E', clashPick = 'thrust') => {
-    for (let k = 0; k < rounds; k++) {
-      const [hi, gi] = await Promise.all([info(host.page), info(guest.page)]);
-      if (hi && hi.ph === 'throw') await host.page.evaluate((d) => window.__forceThrow && window.__forceThrow(d), throwDir).catch(() => {});
-      if (gi && gi.ph === 'throw') await guest.page.evaluate((d) => window.__forceThrow && window.__forceThrow(d), throwDir).catch(() => {});
-      if (hi && hi.ph === 'clash') await host.page.evaluate((p) => window.__forceClash && window.__forceClash(p), clashPick).catch(() => {});
-      if (gi && gi.ph === 'clash') await guest.page.evaluate((p) => window.__forceClash && window.__forceClash(p), clashPick).catch(() => {});
-      await sleep(300);
-    }
-  };
+  let started = false;
+  for (let i = 0; i < 60; i++) {
+    const [hi, gi] = await Promise.all([info(host.page), info(guest.page)]);
+    if (hi && gi && hi.md === 'play' && gi.md === 'play') { started = true; break; }
+    await sleep(500);
+  }
+  check('both clients entered the fight', started, JSON.stringify(await info(host.page)));
+  if (!started) { await browser.close(); process.exit(1); }
 
   const force = async (p, units, plan) => {
     await p.evaluate(({ units, plan }) => {
@@ -72,49 +85,62 @@ const log = (...a) => console.log('[e2e]', ...a);
     }, { units, plan }).catch(() => {});
   };
 
-  // Wait until both clients are in the choose phase (ready to lock a plan).
-  const waitChoose = async (maxMs = 15000) => {
+  // Wait until both clients can accept a plan. In net mode the first turns have no
+  // turn clock (turnMs() is 0 while rt <= 4), so the guest sits in 'resolve' waiting
+  // for the host instead of reaching 'choose' — both states are lockable.
+  const waitChoose = async (maxMs = 20000) => {
+    const lockable = (i) => i && (i.ph === 'choose' || i.ph === 'resolve');
     const t0 = Date.now();
     while (Date.now() - t0 < maxMs) {
       const [hi, gi] = await Promise.all([info(host.page), info(guest.page)]);
-      if (hi && gi && hi.ph === 'choose' && gi.ph === 'choose') return true;
+      if (lockable(hi) && lockable(gi)) return true;
       await sleep(200);
     }
     return false;
   };
 
-  // --- Scenario 1: GRAB (host grabs guest; host must pick throw direction) ---
+  // Poll both pages; answer whichever sub-round UI is up, per seat.
+  const answerSubRounds = async (rounds, opts = {}) => {
+    const { hostThrow = 'E', guestThrow = 'E', hostClash = 'thrust', guestClash = 'feint' } = opts;
+    for (let k = 0; k < rounds; k++) {
+      const [hi, gi] = await Promise.all([info(host.page), info(guest.page)]);
+      if (hi && hi.ph === 'throw') await host.page.evaluate((d) => window.__forceThrow && window.__forceThrow(d), hostThrow).catch(() => {});
+      if (gi && gi.ph === 'throw') await guest.page.evaluate((d) => window.__forceThrow && window.__forceThrow(d), guestThrow).catch(() => {});
+      if (hi && hi.ph === 'clash') await host.page.evaluate((p) => window.__forceClash && window.__forceClash(p), hostClash).catch(() => {});
+      if (gi && gi.ph === 'clash') await guest.page.evaluate((p) => window.__forceClash && window.__forceClash(p), guestClash).catch(() => {});
+      await sleep(300);
+    }
+  };
+
+  // --- Scenario 1: GRAB (host grabs guest; host must pick the throw direction) ---
   log('=== GRAB scenario ===');
-  await waitChoose();
+  check('grab: both clients reached the choose phase', await waitChoose());
   await force(host.page, [{ x: 5, y: 10, fc: 'E' }, { x: 6, y: 10, fc: 'W' }], { a: 'grab', d: 'E' });
   await force(guest.page, [{ x: 5, y: 10, fc: 'E' }, { x: 6, y: 10, fc: 'W' }], { a: 'wait' });
-  await answerSubRounds(24, 'E');
-  await sleep(2000);
+  await answerSubRounds(30, { hostThrow: 'E' });
+  await sleep(2500);
   let hi = await info(host.page), gi = await info(guest.page);
   log('after grab: host', JSON.stringify(hi), '| guest', JSON.stringify(gi));
-  if (hi && gi) {
-    if (JSON.stringify(hi.hp) !== JSON.stringify(gi.hp)) log('*** GRAB HP DESYNC ***');
-    if (JSON.stringify(hi.us) !== JSON.stringify(gi.us)) log('*** GRAB POS DESYNC ***');
-    else log('grab: positions in sync');
-  }
+  check('grab: HP in sync', !!hi && !!gi && JSON.stringify(hi.hp) === JSON.stringify(gi.hp), `${hi && hi.hp} vs ${gi && gi.hp}`);
+  check('grab: positions in sync', !!hi && !!gi && JSON.stringify(hi.us) === JSON.stringify(gi.us), `${JSON.stringify(hi && hi.us)} vs ${JSON.stringify(gi && gi.us)}`);
+  check('grab: the throw actually damaged the rival', !!hi && hi.hp[1] < 160, hi && JSON.stringify(hi.hp));
 
-  // --- Scenario 2: CLASH (both vslash toward each other) ---
+  // --- Scenario 2: CLASH (both vslash toward each other, different picks) ---
   log('=== CLASH scenario ===');
-  await waitChoose();
+  check('clash: both clients reached the choose phase', await waitChoose());
   await force(host.page, [{ x: 4, y: 10, fc: 'E' }, { x: 6, y: 10, fc: 'W' }], { a: 'vslash', d: 'E' });
   await force(guest.page, [{ x: 4, y: 10, fc: 'E' }, { x: 6, y: 10, fc: 'W' }], { a: 'vslash', d: 'W' });
-  await answerSubRounds(24, 'E', 'thrust');
-  await sleep(2000);
+  await answerSubRounds(30, { hostClash: 'thrust', guestClash: 'feint' });
+  await sleep(2500);
   hi = await info(host.page); gi = await info(guest.page);
   log('after clash: host', JSON.stringify(hi), '| guest', JSON.stringify(gi));
-  if (hi && gi) {
-    if (JSON.stringify(hi.hp) !== JSON.stringify(gi.hp)) log('*** CLASH HP DESYNC ***');
-    else log('clash: HP in sync');
-  }
+  check('clash: HP in sync', !!hi && !!gi && JSON.stringify(hi.hp) === JSON.stringify(gi.hp), `${hi && hi.hp} vs ${gi && gi.hp}`);
+  check('clash: positions in sync', !!hi && !!gi && JSON.stringify(hi.us) === JSON.stringify(gi.us), `${JSON.stringify(hi && hi.us)} vs ${JSON.stringify(gi && gi.us)}`);
+  check('clash: the loser took damage', !!hi && (hi.hp[0] < 160 || hi.hp[1] < 160), hi && JSON.stringify(hi.hp));
 
-  if (errors.length) { log('ERRORS:'); errors.forEach((e) => console.log('   ', e)); }
-  else log('no fatal errors');
+  check('no fatal page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
   await browser.close();
-  log('done');
+  if (failures) { log('E2E FAIL: ' + failures + ' assertion(s) failed'); process.exit(1); }
+  log('all combat e2e assertions passed');
 })().catch((e) => { console.error(e); process.exit(1); });

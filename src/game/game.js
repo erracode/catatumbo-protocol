@@ -518,7 +518,7 @@ const resolveZone = (s, i, events, rnd = M_random) => {
     // Collected: the slick is gone for the rest of the match.
     gainGuts(u, GUTS_BONUS, events, i);
     LAGO_MAP[u.y][u.x] = 0;
-    events.push({ t: S_ZONE, w: i, z: tag, dm: 0, g: true, color }, { t: 'break', x: u.x, y: u.y });
+    events.push({ t: S_ZONE, w: i, z: tag, dm: 0, g: true, color }, { t: 'break', w: i, x: u.x, y: u.y, k: t });
   }
 };
 
@@ -1961,6 +1961,12 @@ function create() {
     this.lbOff = BOOT.net.whenLobby((l) => {
       scene.mj = [l['seat-0'] && l['seat-0'].mech != null ? l['seat-0'].mech : -1, l['seat-1'] && l['seat-1'].mech != null ? l['seat-1'].mech : -1];
     });
+    // The lobby subscription is a 250 ms interval: without this it outlives the scene
+    // (game.destroy(), Astro view swaps) and keeps writing into a dead object.
+    this.events.once('shutdown', () => {
+      if (scene.lbOff) scene.lbOff();
+      scene.lbOff = null;
+    });
   }
   // Debug hook (only with ?debug=1): force-lock a plan so e2e tests don't depend on
   // fragile menu input. Exposed on window for Playwright.
@@ -2071,7 +2077,8 @@ const resetMatch = (s, mode, next) => {
   clearAsync(s);
   s.tk++;
   s.md = mode;
-  const hp = next ? M_max(HP_MAX / 5, s.q.us[0].hp) : HP_MAX;
+  // Carry the LOCAL pilot's HP into the next stage (net seat 1 must not read seat 0).
+  const hp = next ? M_max(HP_MAX / 5, s.q.us[meIdx()].hp) : HP_MAX;
   if (!next) {
     s.j = 1;
     s.z = s.rt = 0;
@@ -2215,13 +2222,15 @@ const selPlan = (s) => {
 // Only hover→direction is synthesized here; clicks were wired in createControls.
 // Radial menu centre in screen space, shared by the renderer, the mouse layer and tests.
 const dialCenter = (s) => {
-  const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
+  const u = s.vw[meIdx()];
+  const p = screenPoint(s, toIso(u.gx, u.gy));
   return { x: M_max(195, M_min(W - 195, p.x)), y: M_max(206, M_min(400, p.y - 30)) };
 };
 
 const pointerToArcade = (s) => {
   const ptr = s.input.activePointer;
-  if (!ptr || (BOOT.mode === 'net' && BOOT.myIndex !== 0)) return;
+  // Both online seats are humans with their own mouse: no seat gate here.
+  if (!ptr) return;
   const px = ptr.x;
   const py = ptr.y;
   if (px == null || py == null) return;
@@ -2270,7 +2279,7 @@ const pointerToArcade = (s) => {
   }
 
   // --- Sub-rounds: clash cards (hover a card) and grab-throw (quadrant) ---
-  if (s.md === S_PLAY && s.ph === S_CLASH && BOOT.myIndex === 0) {
+  if (s.md === S_PLAY && s.ph === S_CLASH) {
     const n = me(s).b ? 4 : 3;
     const opts = CLASH_NAMES.slice(0, n);
     const p = screenPoint(s, toIso((s.vw[0].gx + s.vw[1].gx) / 2, (s.vw[0].gy + s.vw[1].gy) / 2));
@@ -2288,7 +2297,7 @@ const pointerToArcade = (s) => {
     });
     return;
   }
-  if (s.md === S_PLAY && s.ph === Q_THROW && BOOT.myIndex === 0) {
+  if (s.md === S_PLAY && s.ph === Q_THROW) {
     const p = screenPoint(s, toIso(s.vw[0].gx, s.vw[0].gy));
     const ddx = px - p.x;
     const ddy = py - p.y;
@@ -2301,7 +2310,7 @@ const pointerToArcade = (s) => {
   }
 
   // --- In-fight radial menu (S_CHOOSE) ---
-  if (s.md === S_PLAY && s.ph === S_CHOOSE && BOOT.myIndex === 0) {
+  if (s.md === S_PLAY && s.ph === S_CHOOSE) {
     const u = me(s);
     const dc = dialCenter(s);
     const cx = dc.x;
@@ -2338,7 +2347,7 @@ const pointerToArcade = (s) => {
   }
 
   // --- Aiming: hover a reachable cell (tile actions: move/dodge/teleport/rayo) ---
-  if (s.md === S_PLAY && s.ph === S_AIM && BOOT.myIndex === 0) {
+  if (s.md === S_PLAY && s.ph === S_AIM) {
     const act = ACTIONS[s.sel.a];
     const w = worldPoint(s, { x: px, y: py });
     const cell = isoToCell(w.x, w.y);
@@ -2460,6 +2469,9 @@ const handleInput = (s, time) => {
   if (s.ph === 'over') {
     if (time < s.phS + ATTRACT_OVER_MS) return clearPressed(c);
     if (!start() && time < s.dl) return;
+    // Online is a single duel, not a gauntlet: whoever wins, the match is over.
+    if (BOOT.mode === 'net') return endRun(s);
+    // CPU gauntlet: only a win advances; a loss ends the run.
     if (s.q.v !== 'p1' || s.j > 5) return endRun(s);
     s.j++;
     return resetMatch(s, S_PLAY, true);
@@ -2643,6 +2655,22 @@ const resolveFullTurn = async (q, plans, hooks) => {
   return { state, segments };
 };
 
+// A rejected turn (net timeout, dropped RPC, bad hook) must never strand the scene in
+// Q_RESOLVE: handleInput() fires this without awaiting, so an unhandled rejection used
+// to freeze the match forever. Recover by dropping back to a lockable phase.
+const recoverTurn = (s, token, err) => {
+  if (token !== s.tk) return;
+  if (BOOT.debug) console.error('[turn] resolution failed', err);
+  s.locking = false;
+  s.wt = '';
+  s.thR = null;
+  s.clR = null;
+  s.ph = S_CHOOSE;
+  s.cRdy = s.time.now;
+  s.dl = s.tl ? s.time.now + s.tl : Infinity;
+  s.id = s.time.now + 45000;
+};
+
 const lockTurn = async (s) => {
   const token = s.tk;
   s.locking = true;
@@ -2651,7 +2679,13 @@ const lockTurn = async (s) => {
   // Net mode: host-authoritative. The host resolves the whole turn (incl. RNG and
   // sub-rounds) and broadcasts the segments; the guest just replays them.
   if (BOOT.mode === 'net' && BOOT.net) {
-    try { await lockTurnNet(s, token); } finally { s.locking = false; }
+    try {
+      await lockTurnNet(s, token);
+    } catch (err) {
+      recoverTurn(s, token, err);
+    } finally {
+      s.locking = false;
+    }
     return;
   }
 
@@ -2666,6 +2700,8 @@ const lockTurn = async (s) => {
     if (token !== s.tk) return;
     s.q = state;
     await finishTurnView(s);
+  } catch (err) {
+    recoverTurn(s, token, err);
   } finally {
     s.locking = false;
   }
@@ -2858,7 +2894,8 @@ const floatText = (s, o, str, color, size = 15, life = 1000) => {
   s.oTw.push(entry);
 };
 
-const actLabel = (i) => (i ? 'CPU ' : 'P1 ');
+// Seat label for the turn banner: online both seats are humans, so use P1/P2.
+const actLabel = (i) => (BOOT.mode === 'net' ? (i ? 'P2 ' : 'P1 ') : i ? 'CPU ' : 'P1 ');
 
 // Play one resolution step by step so the order of actions reads clearly.
 const playEvents = async (s, events, token) => {
@@ -3121,7 +3158,7 @@ const drawWorld = (s, time, delta) => {
 
   // Planning previews: reachable tiles, aim arrows, ghost, attack tile.
   let ghost = null;
-  const me = s.q.us[0];
+  const me = s.q.us[meIdx()];
   const play = s.md === S_PLAY;
   const blink = 0.5 + 0.5 * M_sin(time / 90);
   const planning = canAct(me) || canUse(me, A_BURST);
@@ -3251,14 +3288,14 @@ const drawHud = (s, time) => {
     g.fR(i ? gx + 60 - gw : gx, 53, gw, 5);
     ui.names[i].setPosition(i ? W - 28 : 28, 21);
     ui.status[i].setPosition(i ? W - 84 : 84, 57);
-    setT(ui.names[i], (i ? 'CPU LV' + s.j : 'P1 MARACAIBO') + ' // HP ' + M_max(0, s.dH[i]));
+    setT(ui.names[i], (BOOT.mode === 'net' ? pilotName(s, i) : i ? 'CPU LV' + s.j : 'P1 MARACAIBO') + ' // HP ' + M_max(0, s.dH[i]));
     const stLabel = ST_NAME[u.st] || '';
     setT(ui.status[i], [stLabel, u.ch && 'CARGA ' + u.ch, u.o && 'EXPUESTO', u.od && 'OVERDRIVE ' + u.od, u.m && 'IMPULSO', canUse(u, A_BURST) && 'BURST LISTO'].filter(Boolean).join(' // '));
   });
 
   // Reserved top-centre action telemetry, clear of both HP panels.
   let info = ['', '', ''];
-  const me = us[0];
+  const me = us[meIdx()];
   const intro = play && time - s.ms < INTRO_MS;
   const aiming = play && !intro && (s.ph === S_CHOOSE || s.ph === S_AIM) && (canAct(me) || canUse(me, A_BURST));
   if (aiming && (s.ph !== S_CHOOSE || s.mp.o)) {
@@ -3278,7 +3315,7 @@ const drawHud = (s, time) => {
   if (play && aiming && s.ph === S_CHOOSE) {
     ph = s.mp.o ? 'ELIGE ACCION' : 'ELIGE MENU';
     // Disabled special: explain the missing charge instead of a silent tick.
-    if (s.mp.o && SPECIAL_ACTS.includes(s.sel.a) && !canUse(us[0], s.sel.a)) {
+    if (s.mp.o && SPECIAL_ACTS.includes(s.sel.a) && !canUse(me, s.sel.a)) {
       hint = s.sel.a === Q_VENT ? 'REQUIERE 20 GUTS' : 'SIN CARGAS — USA REPARAR CON GUTS LLENO';
     }
   } else if (play && aiming) {
@@ -3318,7 +3355,7 @@ const drawHud = (s, time) => {
     const cy = dc.y;
     // Radial dial: categories sit on the upper ring; actions spread along the active side,
     // ~32px apart so every plate breathes. The mecha stays visible in the centre.
-    const fullMenu = buildMenu(us[0]);
+    const fullMenu = buildMenu(me);
     const col = fullMenu[s.mp.col];
     const side = s.mp.col === 0 ? -1 : 1;
     const mc = MENU_COLS[s.mp.col];
@@ -3326,14 +3363,14 @@ const drawHud = (s, time) => {
     g.fC(cx, cy, 104);
     arc(cx, cy, 104, 0, 7, mc, 1.5, 0.3);
     arc(cx, cy, 116, side > 0 ? -1.2 : 1.6, side > 0 ? 1.55 : 4.35, mc, 4, 0.55);
-    if (canAct(us[0])) {
+    if (canAct(me)) {
       [[-78, -128], [78, -128], [0, 128]].forEach((p, k) => items.push({ kd: Q_CAT, x: cx + p[0], y: cy + p[1], l: MENU_TITLES[k], n: s.mp.col === k, c: MENU_COLS[k] }));
     }
     if (s.mp.o) {
       const stepA = M_min(0.42, 2.5 / col.length);
       col.forEach((act, ri) => {
         const a = 0.25 + (ri - (col.length - 1) / 2) * stepA;
-        items.push({ kd: 'act', x: cx + side * M_cos(a) * 132, y: cy + M_sin(a) * 110, l: ACTIONS[act].n, n: s.mp.row === ri, o: !canUse(us[0], act) });
+        items.push({ kd: 'act', x: cx + side * M_cos(a) * 132, y: cy + M_sin(a) * 110, l: ACTIONS[act].n, n: s.mp.row === ri, o: !canUse(me, act) });
       });
     }
   } else if (play && s.ph === S_CLASH) {
@@ -3344,7 +3381,7 @@ const drawHud = (s, time) => {
     arc(cx, cy, 62, -2.8, 0.35, C_cpu, 4, 1);
     arc(cx, cy, 79, -0.15, 2.65, C_cpu, 3, 0.65);
     drawShards(g, cx, cy, C_cpu, 0.9);
-    const opts = CLASH_NAMES.slice(0, us[0].b ? 4 : 3);
+    const opts = CLASH_NAMES.slice(0, me.b ? 4 : 3);
     const side = cx < 530 ? 1 : -1;
     const cardX = side > 0 ? M_min(W - 174, cx + 88) : M_max(14, cx - 262);
     const cardY = M_max(100, M_min(H - 170 - opts.length * 43, cy - 83));

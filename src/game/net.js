@@ -58,7 +58,9 @@ export async function createNetSession({ gameId, roomCode } = {}) {
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   const id = gameId || params.get('gameId') || hash.get('gameId') || DEFAULT_GAME_ID;
   const code = roomCode || params.get('r') || hash.get('r') || undefined;
-  const codeClean = code ? code.replace(/^R/, '') : undefined;
+  // The share URL carries the display prefix (`#r=R<code>`); strip it only when it is
+  // actually there, so a room code that legitimately starts with R survives.
+  const codeClean = code ? code.replace(/^R(?=[A-Za-z0-9]{3,}$)/, '') : undefined;
 
   // skipLobby: we run our own minimal flow (no profile needed for a duel).
   await insertCoin({ gameId: id, roomCode: codeClean, skipLobby: true, maxPlayersPerRoom: 2 });
