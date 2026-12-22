@@ -71,23 +71,10 @@ export async function createNetSession({ gameId, roomCode } = {}) {
   let turn = null; // { run } set by bindTurn (host only)
 
   // Plans are buffered per (seq, seat) so a plan that arrives "early" (guest advanced
-  // to turn N before the host did) is not lost. waitPlan(seq, seat) resolves when that
-  // specific plan is present.
+  // to turn N before the host did) is not lost. waitBothPlans() polls this buffer.
   const planBuf = {}; // seq -> { 0: plan, 1: plan }
-  const planWaiters = {}; // `${seq}:${seat}` -> [resolve]
-  const planKey = (sq, s) => sq + ':' + s;
-  const waitPlan = (sq, s) =>
-    new Promise((res) => {
-      const got = planBuf[sq] && planBuf[sq][s];
-      if (got !== undefined) return res(got);
-      const k = planKey(sq, s);
-      (planWaiters[k] = planWaiters[k] || []).push(res);
-    });
   const deliverPlan = (sq, s, plan) => {
     (planBuf[sq] = planBuf[sq] || {})[s] = plan;
-    const k = planKey(sq, s);
-    (planWaiters[k] || []).forEach((fn) => fn(plan));
-    planWaiters[k] = [];
   };
 
   // --- RPC handlers ---
@@ -254,12 +241,28 @@ export async function createNetSession({ gameId, roomCode } = {}) {
       await RPC.call(RPC_SUBMIT, { seq, seat, plan }, RPC.Mode.HOST);
     },
 
+    // True once the rival's lobby slot reports joined:false. Both seats publish that
+    // flag, so it doubles as a disconnect signal without needing transport-level events.
+    rivalLeft() {
+      const l = getState(STATE_LOBBY);
+      if (!l) return false;
+      const slot = l['seat-' + (1 - seat)];
+      return !!(slot && slot.joined === false);
+    },
+
     // Host: wait for both plans for the current seq (with a safety timeout).
+    // Aborts early if the rival leaves instead of burning the full timeout.
+    // Polled rather than raced so there is no interval to leak on any outcome.
     async waitBothPlans(timeoutMs = 60000) {
       const sq = seq;
-      const both = Promise.all([waitPlan(sq, 0), waitPlan(sq, 1)]);
-      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('waitBothPlans timeout seq ' + sq)), timeoutMs));
-      return Promise.race([both, timeout]);
+      const deadline = Date.now() + timeoutMs;
+      while (true) {
+        const got = planBuf[sq] || {};
+        if (got[0] !== undefined && got[1] !== undefined) return [got[0], got[1]];
+        if (api.rivalLeft()) throw new Error('rival left');
+        if (Date.now() > deadline) throw new Error('waitBothPlans timeout seq ' + sq);
+        await new Promise((res) => setTimeout(res, 60));
+      }
     },
 
     // Host: broadcast the resolved segments for the current seq.
@@ -277,6 +280,7 @@ export async function createNetSession({ gameId, roomCode } = {}) {
       while (true) {
         const r = getState(STATE_RESULT);
         if (r && r.seq >= seq) return r.segments;
+        if (api.rivalLeft()) throw new Error('rival left');
         if (Date.now() > deadline) throw new Error('awaitResult timeout for seq ' + seq);
         await new Promise((res) => setTimeout(res, 50));
       }

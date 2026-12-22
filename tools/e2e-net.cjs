@@ -150,6 +150,25 @@ const check = (name, cond, extra) => {
   );
   check('no fatal errors', errors.length === 0, errors);
 
+  // Lobby machine picks must survive into the fight. Each client locks a DIFFERENT
+  // machine; resetMatch() used to overwrite the rival's palette with the CPU roster,
+  // so every online opponent was repainted as the first machine.
+  // MECH_PALS is indexed by GLOBAL unit index, so both clients must agree on the pair
+  // in the same order (perspective is handled by myIndex, not by reordering palettes).
+  const hostPals = await host.page.evaluate(() => window.__sceneInfo().pals).catch(() => null);
+  const guestPals = await guest.page.evaluate(() => window.__sceneInfo().pals).catch(() => null);
+  log('host pals:', JSON.stringify(hostPals), 'guest pals:', JSON.stringify(guestPals));
+  check(
+    'the two machines are distinct (rival is not the CPU roster default)',
+    !!(hostPals && guestPals) && hostPals[0] !== hostPals[1] && guestPals[0] !== guestPals[1],
+    { host: hostPals, guest: guestPals }
+  );
+  check(
+    'both clients agree on the pair of machines',
+    !!(hostPals && guestPals) && hostPals[0] === guestPals[0] && hostPals[1] === guestPals[1],
+    { host: hostPals, guest: guestPals }
+  );
+
   await browser.close();
   if (failures) {
     log(`NET E2E FAIL: ${failures} assertion(s) failed`);

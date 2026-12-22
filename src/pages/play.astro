@@ -532,6 +532,16 @@ import Base from '../layouts/Base.astro';
     }, 0);
   }
 
+  // The in-fight quit prompt, confirmed while online. The game has already told the
+  // room we left; rebuild as a CPU session so the player lands in a playable state
+  // instead of a dead online lobby.
+  function quitToCpu() {
+    nameSession = null;
+    const banner = document.getElementById('room-banner');
+    if (banner) banner.hidden = true;
+    requestMode('cpu');
+  }
+
   // Playroom can hang (service down, blocked network, expired gameId). Never
   // leave the player staring at "CONECTANDO" forever: time out and fall back.
   function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -578,7 +588,7 @@ import Base from '../layouts/Base.astro';
         bindRoomCopy(codeEl, roomCopy);
         setStatus('');
         nameSession = net;
-        mount({ mode: 'net', net, myIndex: net.seat, onMode: requestMode, onNameEdit: openNameEditor, debug: debugMode });
+        mount({ mode: 'net', net, myIndex: net.seat, onMode: requestMode, onNameEdit: openNameEditor, onQuit: quitToCpu, debug: debugMode });
       } catch (err: any) {
         console.error(err);
         setStatus('MULTIJUGADOR NO DISPONIBLE — MODO CPU');

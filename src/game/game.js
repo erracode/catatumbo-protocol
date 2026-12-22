@@ -41,7 +41,7 @@ const makeStorage = () => {
 // `myIndex` is which global unit index the LOCAL human controls (0 in CPU mode; in net
 // mode it is the player's seat). The camera and radial menu anchor to this unit, so
 // each client sees its own mecha up front without mirroring world coordinates.
-const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null };
+const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null };
 
 const W = 800;
 const H = 600;
@@ -1975,7 +1975,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene) });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2087,7 +2087,16 @@ const resetMatch = (s, mode, next) => {
     s.z = s.rt = 0;
   }
   // The rival pilots the stage's machine: full five-slot palette from the roster.
-  MECH_PALS[1] = [...MECHS[(s.j - 1) % MECHS.length].p];
+  // Online there is no stage roster - both pilots are humans whose machines were locked
+  // in the lobby, so refresh both palettes from those picks instead of repainting the
+  // rival as the CPU's first machine.
+  if (BOOT.mode === 'net' && BOOT.net) {
+    const net = BOOT.net;
+    if (lobbyMechOf(net, 0) >= 0) MECH_PALS[0] = lobbyPal(0);
+    if (lobbyMechOf(net, 1) >= 0) MECH_PALS[1] = lobbyPal(1);
+  } else {
+    MECH_PALS[1] = [...MECHS[(s.j - 1) % MECHS.length].p];
+  }
   s.q = newState(s.j, hp);
   s.gMap.clear();
   drawMap(s.gMap);
@@ -2491,7 +2500,8 @@ const handleInput = (s, time) => {
     return;
   }
   // Quit prompt (fight only): O arms it, U confirms back to the title, anything else cancels.
-  // Online it also marks our lobby slot as left, so the rival sees the room empty.
+  // Online it marks our lobby slot as left (so the rival's turn loop ends immediately
+  // instead of waiting out a 60 s timeout) and asks the page to drop the net session.
   if (s.qu && s.ph !== S_CLASH && s.ph !== Q_THROW) {
     if (start()) {
       s.qu = 0;
@@ -2499,6 +2509,10 @@ const handleInput = (s, time) => {
         try {
           BOOT.net.leaveLobby();
         } catch (e) {}
+      }
+      if (BOOT.mode === 'net' && BOOT.onQuit) {
+        BOOT.onQuit();
+        return;
       }
       return resetMatch(s, MD_ATTRACT);
     }
@@ -2672,6 +2686,16 @@ const recoverTurn = (s, token, err) => {
   s.wt = '';
   s.thR = null;
   s.clR = null;
+  // A rival who left cannot resolve another turn: retrying would strand the survivor in
+  // an endless choose -> wait -> recover loop. End the match instead, awarding it to
+  // whoever is still here ('p1' is seat 0, 'cpu' is seat 1).
+  if (BOOT.mode === 'net' && BOOT.net && /rival left/.test(String(err && err.message))) {
+    s.q = { ...s.q, v: meIdx() === 0 ? 'p1' : 'cpu' };
+    s.ph = 'over';
+    s.phS = s.time.now;
+    s.dl = s.time.now + OVER_IDLE_MS;
+    return;
+  }
   s.ph = S_CHOOSE;
   s.cRdy = s.time.now;
   s.dl = s.tl ? s.time.now + s.tl : Infinity;
@@ -3718,6 +3742,7 @@ export function bootGame(opts = {}) {
   if (opts.debug !== undefined) BOOT.debug = opts.debug;
   if (opts.onMode) BOOT.onMode = opts.onMode;
   if (opts.onNameEdit) BOOT.onNameEdit = opts.onNameEdit;
+  if (opts.onQuit) BOOT.onQuit = opts.onQuit;
   BOOT.ai = opts.ai || (BOOT.mode === 'net' ? null : CpuController);
   if (opts.parent) config.parent = opts.parent;
   return new Phaser.Game(config);
