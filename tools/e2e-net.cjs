@@ -169,6 +169,41 @@ const check = (name, cond, extra) => {
     { host: hostPals, guest: guestPals }
   );
 
+  // Rematch: ending an online match must return to the lobby, not a dead title screen.
+  // Drive it through the real end-of-match path by forcing a win and confirming.
+  log('rematch: ending the match');
+  await host.page.evaluate(() => window.__forceEnd && window.__forceEnd()).catch(() => {});
+  await guest.page.evaluate(() => window.__forceEnd && window.__forceEnd()).catch(() => {});
+  await sleep(1200);
+  // Both clients must reach the 'over' screen, then confirming returns to the lobby.
+  await host.page.evaluate(() => {
+    const fire = (t, k) => window.dispatchEvent(new KeyboardEvent(t, { key: k, bubbles: true }));
+    fire('keydown', 'u'); fire('keyup', 'u');
+  }).catch(() => {});
+  await guest.page.evaluate(() => {
+    const fire = (t, k) => window.dispatchEvent(new KeyboardEvent(t, { key: k, bubbles: true }));
+    fire('keydown', 'u'); fire('keyup', 'u');
+  }).catch(() => {});
+
+  let backToLobby = false;
+  let hLobby = null;
+  let gLobby = null;
+  for (let i = 0; i < 20; i++) {
+    await sleep(600);
+    hLobby = await host.page.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
+    gLobby = await guest.page.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
+    // stg 3 is the online machine-select lobby.
+    if (hLobby && gLobby && hLobby.md === 'attract' && gLobby.md === 'attract' && hLobby.stg === 3 && gLobby.stg === 3) {
+      backToLobby = true;
+      break;
+    }
+  }
+  log('after rematch confirm: host', hLobby && hLobby.md + '/stg' + hLobby.stg, 'guest', gLobby && gLobby.md + '/stg' + gLobby.stg);
+  check('both clients returned to the lobby for a rematch', backToLobby, {
+    host: hLobby && hLobby.md + '/stg' + hLobby.stg,
+    guest: gLobby && gLobby.md + '/stg' + gLobby.stg,
+  });
+
   await browser.close();
   if (failures) {
     log(`NET E2E FAIL: ${failures} assertion(s) failed`);

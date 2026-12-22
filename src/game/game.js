@@ -1975,7 +1975,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -1985,6 +1985,15 @@ function create() {
     // Answer sub-round UIs deterministically (throw direction / clash pick).
     window.__forceThrow = (dir) => { if (scene.thR) scene.thR(dir); };
     window.__forceClash = (pick) => { if (scene.clR) scene.clR(pick); };
+    // End the current match immediately (rematch / disconnect tests).
+    window.__forceEnd = () => {
+      if (scene.q) {
+        scene.q = { ...scene.q, v: BOOT.myIndex === 0 ? 'p1' : 'cpu' };
+        scene.ph = 'over';
+        scene.phS = scene.time.now;
+        scene.dl = scene.time.now + 400;
+      }
+    };
     // Lobby helper: confirm our machine (or force both seats) for deterministic e2e.
     window.__lobby = (mine, theirs) => {
       const net = BOOT.net;
@@ -2017,8 +2026,9 @@ function update(time, delta) {
           if (!st) return;
           if (scene.lbOff) scene.lbOff();
           scene.lbOff = null;
-          MECH_PALS[0] = lobbyPal(net.seat);
-          MECH_PALS[1] = lobbyPal(1 - net.seat);
+          // resetMatch() assigns both palettes from the lobby picks, so there is no
+          // need to duplicate that here (and duplicating it is how the rival ended up
+          // painted as the CPU roster machine).
           scene.stg = 0;
           resetMatch(scene, S_PLAY);
         });
@@ -2612,7 +2622,10 @@ const handleInput = (s, time) => {
 };
 
 // Run over: enter initials if the score makes the top 5, otherwise back to attract.
+// Online there is no gauntlet leaderboard - a duel is one match - so it returns to the
+// lobby instead of asking a two-player room for arcade initials.
 const endRun = (s) => {
+  if (BOOT.mode === 'net') return backToLobby(s);
   if (s.z > 0 && (s.top.length < 5 || s.z > s.top[4].s)) {
     s.ph = 'name';
     s.ini = [0, 0, 0];
@@ -2620,6 +2633,29 @@ const endRun = (s) => {
     s.dl = s.time.now + OVER_IDLE_MS; // an abandoned cabinet still saves and returns to attract
     clearPressed(s.c);
   } else resetMatch(s, MD_ATTRACT);
+};
+
+// Online: return to the machine-select lobby with both picks cleared, so the same room
+// can play a rematch without a page reload. The lobby subscription is re-armed because
+// the one created in create() is cancelled when the match starts.
+const backToLobby = (s) => {
+  const net = BOOT.net;
+  resetMatch(s, MD_ATTRACT);
+  if (!net) return;
+  s.stg = 3;
+  s.mj = [-1, -1];
+  s.mi = 0;
+  s.lbWait = false;
+  if (s.lbOff) s.lbOff();
+  s.lbOff = net.whenLobby((l) => {
+    s.mj = [
+      l['seat-0'] && l['seat-0'].mech != null ? l['seat-0'].mech : -1,
+      l['seat-1'] && l['seat-1'].mech != null ? l['seat-1'].mech : -1,
+    ];
+  });
+  // Clear our own pick so the lobby shows the roster again rather than a stale lock.
+  net.confirmMech(-1);
+  clearPressed(s.c);
 };
 
 const initials = (k) => k.map((n) => String.fromCharCode(65 + n)).join('');
