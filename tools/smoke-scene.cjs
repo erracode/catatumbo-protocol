@@ -173,7 +173,13 @@ const ok = (name, cond) => {
   ok('attract demo advanced past create', scene.tk > 0 || scene.q.us.length === 2);
 
   // Cabinet flow: title (stg 0) -> mode select (stg 1) -> machine select (stg 2) -> fight.
+  // Also drains the new-record screen: initials need one edge-triggered press per letter,
+  // so the presses must be separated by ticks (controls.p is a single boolean).
   const enterFight = async () => {
+    for (let i = 0; i < 40 && scene.ph === 'name'; i++) {
+      press('u');
+      await tick(60);
+    }
     for (let i = 0; i < 60 && scene.stg !== 2; i++) {
       press('Enter');
       await tick(60);

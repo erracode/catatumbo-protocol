@@ -498,8 +498,10 @@ import Base from '../layouts/Base.astro';
   document.addEventListener('fullscreenchange', syncFullscreenUi);
   document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
-  // Keyboard shortcut: F toggles fullscreen, only when not typing and not
-  // colliding with game controls (W/A/S/D + U/I/O/J/K/L + Enter). F is free.
+  // Keyboard shortcut: F toggles fullscreen, only when not typing.
+  // NOTE: F is also P2_4 (the second player's shield) in the cabinet key table, so
+  // pressing it during a 2P match both toggles fullscreen and fires that button.
+  // P1's keys (W/A/S/D + U/I/O/J/K/L + Enter) are untouched.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'f' && e.key !== 'F') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -539,6 +541,26 @@ import Base from '../layouts/Base.astro';
     ]);
   }
 
+  // Copy-link handler lives on a DOM node that survives remounts, so it is bound
+  // once and only re-pointed at the current invite URL (otherwise every net restart
+  // stacks another listener and copies the previous room's link).
+  let copyHandlerBound = false;
+  function bindRoomCopy(codeEl: HTMLElement | null, roomCopy: HTMLElement | null) {
+    if (copyHandlerBound || !roomCopy) return;
+    copyHandlerBound = true;
+    roomCopy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        roomCopy.textContent = '¡COPIADO!';
+        setTimeout(() => {
+          roomCopy.textContent = 'COPIAR LINK';
+        }, 1600);
+      } catch {
+        if (codeEl) codeEl.textContent = inviteUrl;
+      }
+    });
+  }
+
   async function start(target: 'cpu' | 'net' = initialMode as 'cpu' | 'net') {
     if (target === 'net') {
       setStatus('CONECTANDO A LA SALA…');
@@ -553,17 +575,7 @@ import Base from '../layouts/Base.astro';
         const roomCopy = document.getElementById('room-copy');
         if (codeEl) codeEl.textContent = net.roomCode || '????';
         if (banner) banner.hidden = false;
-        roomCopy?.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(inviteUrl);
-            if (roomCopy) roomCopy.textContent = '¡COPIADO!';
-            setTimeout(() => {
-              if (roomCopy) roomCopy.textContent = 'COPIAR LINK';
-            }, 1600);
-          } catch {
-            if (codeEl) codeEl.textContent = inviteUrl;
-          }
-        });
+        bindRoomCopy(codeEl, roomCopy);
         setStatus('');
         nameSession = net;
         mount({ mode: 'net', net, myIndex: net.seat, onMode: requestMode, onNameEdit: openNameEditor, debug: debugMode });

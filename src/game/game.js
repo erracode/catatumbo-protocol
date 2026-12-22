@@ -2007,8 +2007,11 @@ function update(time, delta) {
     if (this.mj[0] >= 0 && this.mj[1] >= 0) {
       if (!this.lbWait) {
         this.lbWait = true;
+        // Capture the start baseline BEFORE bumping it: waitStart only accepts a
+        // signal strictly newer than the one present when it was created.
+        const started = net.waitStart(15000);
         net.tryStart();
-        net.waitStart(15000).then((st) => {
+        started.then((st) => {
           const scene = this;
           scene.lbWait = false;
           if (!st) return;
@@ -2154,8 +2157,9 @@ const beginTurn = (s) => {
   const play = s.md === S_PLAY;
   s.tl = play ? turnMs(s) : TURN_MS;
   // In CPU mode the rival's plan is computed up-front (as before). In net mode it
-  // arrives over the wire, so we leave it null and lockTurn() awaits it.
-  s.cp = BOOT.mode === 'net' ? null : cpuPlan(s.q, 1);
+  // arrives over the wire, so we leave it null and lockTurn() awaits it — except for
+  // the attract demo, which is always a local CPU duel even inside a net session.
+  s.cp = BOOT.mode === 'net' && s.md !== MD_ATTRACT ? null : cpuPlan(s.q, 1);
   s.cRdy = now + (play ? 700 + M_random() * 1800 : ATTRACT_TURN_MS);
   s.pp = play ? null : cpuPlan(s.q, 0);
   s.ph = s.pp ? Q_LOCKED : S_CHOOSE;
@@ -2484,13 +2488,13 @@ const handleInput = (s, time) => {
     return;
   }
   // Quit prompt (fight only): O arms it, U confirms back to the title, anything else cancels.
-  // In net mode leaving mid-match would desync the room, so it is CPU-mode only.
+  // Online it also marks our lobby slot as left, so the rival sees the room empty.
   if (s.qu && s.ph !== S_CLASH && s.ph !== Q_THROW) {
     if (start()) {
       s.qu = 0;
-      if (BOOT.net && BOOT.net.roomCode) {
+      if (BOOT.net && BOOT.net.leaveLobby) {
         try {
-          BOOT.net.publishLobby && BOOT.net.publishLobby('seat-' + BOOT.net.seat, { joined: false, mech: -1 });
+          BOOT.net.leaveLobby();
         } catch (e) {}
       }
       return resetMatch(s, MD_ATTRACT);
@@ -2501,7 +2505,7 @@ const handleInput = (s, time) => {
     }
     return clearPressed(c);
   }
-  if (consumePressed(c, 'P1_3') && s.md === S_PLAY && s.ph !== 'over' && !BOOT.net) {
+  if (consumePressed(c, 'P1_3') && s.md === S_PLAY && s.ph !== 'over') {
     s.qu = 1;
     s.quDl = time + 5000;
     s.sfx.blip();
@@ -2678,7 +2682,10 @@ const lockTurn = async (s) => {
 
   // Net mode: host-authoritative. The host resolves the whole turn (incl. RNG and
   // sub-rounds) and broadcasts the segments; the guest just replays them.
-  if (BOOT.mode === 'net' && BOOT.net) {
+  // EXCEPTION: the attract demo behind the lobby panel is a local-only duel — running
+  // it through the net protocol would have both clients resolving a throwaway match
+  // and stealing seqs from the real fight.
+  if (BOOT.mode === 'net' && BOOT.net && s.md !== MD_ATTRACT) {
     try {
       await lockTurnNet(s, token);
     } catch (err) {

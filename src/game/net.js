@@ -35,7 +35,6 @@ import {
   getState,
   setState,
   waitForState,
-  onPlayerJoin,
   myPlayer,
   RPC,
 } from 'playroomkit';
@@ -118,12 +117,22 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     return true;
   });
 
+  // Merge one slot into the shared lobby. Read-modify-write on a shared key races
+  // when both seats publish at once, so re-read right before writing and keep the
+  // other slot intact.
+  const mergeLobby = (slotKey, value) => {
+    const cur = getState(STATE_LOBBY) || {};
+    setState(STATE_LOBBY, { ...cur, [slotKey]: value });
+  };
+
   const publishLobby = (slotKey, value) => {
     if (host) {
-      setState(STATE_LOBBY, { ...getState(STATE_LOBBY), [slotKey]: value });
+      mergeLobby(slotKey, value);
     } else {
+      // Playroom can drop RPCs during coin insert: fall back to writing the slot
+      // ourselves, but only for OUR slot so the host's mirror is never clobbered.
       RPC.call(RPC_READY, { slotKey, value }, RPC.Mode.HOST).catch(() => {
-        setState(STATE_LOBBY, { ...getState(STATE_LOBBY), [slotKey]: value });
+        mergeLobby(slotKey, value);
       });
     }
   };
@@ -147,18 +156,6 @@ export async function createNetSession({ gameId, roomCode } = {}) {
       turn = t;
     },
 
-    // Resolves the first time another player joins (or immediately if one already
-    // did). Used to gate the match start and to show "opponent joined" UI.
-    waitForOpponent() {
-      return new Promise((resolve) => {
-        const off = onPlayerJoin(() => { off && off(); resolve(); });
-        // onPlayerJoin fires for future joins; if the opponent is already here the
-        // host's turn loop simply won't block (plans arrive via RPC). Resolve after
-        // a short grace so a lone player can still see the attract screen.
-        setTimeout(resolve, 1500);
-      });
-    },
-
     // --- Lobby protocol ---
     // Each seat publishes { joined, mech } under seat-0 / seat-1. The HOST mirrors
     // both slots into shared state (STATE_LOBBY), so every client sees the same
@@ -167,20 +164,6 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     // Read the current lobby snapshot (or null).
     readLobby() {
       return getState(STATE_LOBBY) || null;
-    },
-
-    // Resolves as soon as `pred(lobby)` holds (polled; cheap and robust).
-    waitLobby(pred, timeoutMs = 0) {
-      const start = Date.now();
-      return new Promise((resolve) => {
-        const tick = () => {
-          const l = getState(STATE_LOBBY);
-          if (l && pred(l)) return resolve(l);
-          if (timeoutMs && Date.now() - start > timeoutMs) return resolve(null);
-          setTimeout(tick, 80);
-        };
-        tick();
-      });
     },
 
     // Observe lobby changes (for lobby UI). Returns an unsubscribe fn.
@@ -203,19 +186,16 @@ export async function createNetSession({ gameId, roomCode } = {}) {
       publishLobby('seat-' + seat, { joined: true, mech: mechIdx, name: api.myName });
     },
 
+    // Leave the lobby slot (used by the in-fight quit prompt so the rival sees us go).
+    leaveLobby() {
+      publishLobby('seat-' + seat, { joined: false, mech: -1, name: api.myName });
+    },
+
     // --- Usernames ---
     // Playroom stores the profile in each player's own state (`profile` key).
     // We publish our name into the lobby slot too (works regardless of host
     // mirroring timing) and keep the raw PlayerState for live re-reads.
     myName: '',
-    players: {},
-
-    // Track both seats' PlayerStates so getProfile() can be polled live.
-    trackPlayers() {
-      onPlayerJoin((p) => {
-        api.players[p.id] = p;
-      });
-    },
 
     // Set our display name (1-12 chars, sanitized) and re-publish the lobby slot.
     setName(raw) {
@@ -249,12 +229,15 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     },
 
     // Both seats: wait for the host's start signal (resolves with { n }).
+    // STATE_START is never cleared, so a stale value from a previous match would
+    // resolve instantly: only accept a signal bumped after this call started.
     waitStart(timeoutMs = 0) {
       const start = Date.now();
+      const base = (getState(STATE_START) || { n: 0 }).n;
       return new Promise((resolve) => {
         const tick = () => {
           const st = getState(STATE_START);
-          if (st && st.n) return resolve(st);
+          if (st && st.n > base) return resolve(st);
           if (timeoutMs && Date.now() - start > timeoutMs) return resolve(null);
           setTimeout(tick, 80);
         };
@@ -286,12 +269,14 @@ export async function createNetSession({ gameId, roomCode } = {}) {
 
     // Guest: wait for the host's result for the current seq (poll getState to avoid
     // waitForState edge cases when the value changes across consecutive turns).
+    // A result for a LATER seq also satisfies us: the host may have advanced before
+    // we read, and waiting for an exact match would then time out after 60 s.
     async awaitResult(timeoutMs = 60000) {
       const deadline = Date.now() + timeoutMs;
       // eslint-disable-next-line no-constant-condition
       while (true) {
         const r = getState(STATE_RESULT);
-        if (r && r.seq === seq) return r.segments;
+        if (r && r.seq >= seq) return r.segments;
         if (Date.now() > deadline) throw new Error('awaitResult timeout for seq ' + seq);
         await new Promise((res) => setTimeout(res, 50));
       }
@@ -312,9 +297,8 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     },
   };
 
-  // Track PlayerStates (for live profile reads) and announce our seat with any
-  // callsign the player saved previously (localStorage, set by the name editor).
-  api.trackPlayers();
+  // Announce our seat with any callsign the player saved previously (localStorage,
+  // set by the name editor).
   let savedName = '';
   try {
     savedName = localStorage.getItem('cp:callsign') || '';
