@@ -41,7 +41,7 @@ const makeStorage = () => {
 // `myIndex` is which global unit index the LOCAL human controls (0 in CPU mode; in net
 // mode it is the player's seat). The camera and radial menu anchor to this unit, so
 // each client sees its own mecha up front without mirroring world coordinates.
-const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null };
+const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null, onState: null };
 
 const W = 800;
 const H = 600;
@@ -236,13 +236,16 @@ const createControls = (scene) => {
     return code && code[1] === '2' && 'UDLR'.includes(code[3]) ? 'P1_' + code[3] : code;
   };
   const onKeyDown = (event) => {
-    const code = codeOf(event);
+    // Escape mirrors the right-click "back" (P1_2). P1_2 is a pure cancel/back code: it
+    // is only ever consumed as "return to the previous menu", never as a combat action
+    // (the abilities live on P1_1..P1_6). So reusing it here cannot fire a move.
+    const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
     if (!code) return;
     if (!controls.h[code]) controls.p[code] = true, controls.n++;
     controls.h[code] = true;
   };
   const onKeyUp = (event) => {
-    const code = codeOf(event);
+    const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
     if (code) controls.h[code] = false;
   };
 
@@ -1975,7 +1978,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2011,6 +2014,17 @@ function create() {
 
 function update(time, delta) {
   handleInput(this, time);
+  // Report whether a live match is on screen. The host page uses this to suppress the
+  // F=fullscreen shortcut while playing: F is also P2_4 (the second cabinet player's
+  // shield), so on a shared keyboard it would resize the view mid-fight. Only fires on
+  // change so the host is not called every frame.
+  if (BOOT.onState) {
+    const live = this.md === S_PLAY && this.ph !== 'over';
+    if (live !== this.liveReported) {
+      this.liveReported = live;
+      try { BOOT.onState(live); } catch (e) {}
+    }
+  }
   // Net lobby: once both seats locked a machine, host fires the shared start signal
   // and each client applies the paired seats before entering the fight.
   if (this.stg === 3 && BOOT.mode === 'net' && BOOT.net) {
@@ -2550,7 +2564,12 @@ const handleInput = (s, time) => {
     }
     return clearPressed(c);
   }
-  if (consumePressed(c, 'P1_3') && s.md === S_PLAY && s.ph !== 'over') {
+  // Arm the quit prompt BEFORE the per-phase handlers: those return early (S_CHOOSE,
+  // S_CLASH, Q_THROW all end with a bare `return`), so an arm placed after them was
+  // unreachable for the whole decision window - the quit prompt could never be opened
+  // during normal play, only during the brief locked/resolve beat. O (P1_3) is not used
+  // by any phase handler, so consuming it here steals nothing.
+  if (consumePressed(c, 'P1_3') && s.md === S_PLAY && s.ph !== 'over' && s.ph !== S_CLASH && s.ph !== Q_THROW) {
     s.qu = 1;
     s.quDl = time + 5000;
     s.sfx.blip();
@@ -3714,31 +3733,44 @@ const drawHud = (s, time) => {
     g.fS(0x12030a, 0.5);
     g.fR(W / 2, 0, W / 2, H);
     crtGrid(g, C_p1);
-    const m = MECHS[(s.j - 1) % MECHS.length];
     const c = toIso(0, 0);
     const n = s.j;
+    // The briefing must show the machines that are actually fighting. Online both seats
+    // are humans whose machines were locked in the lobby, so the roster index is wrong
+    // there - it would paint the rival as the CPU's first machine and my machine as the
+    // local roster cursor. Read the live palettes (MECH_PALS), which resetMatch() keeps
+    // in sync for both modes. The display name follows the palette's accent colour.
+    const myPal = MECH_PALS[meIdx()];
+    const rivalPal = MECH_PALS[1 - meIdx()];
+    const nameOfPal = (p) => {
+      const hit = MECHS.find((m) => m.p[1] === p[1]);
+      return hit ? hit.n : '';
+    };
+    const myName = nameOfPal(myPal) || MECHS[s.mi || 0].n;
+    const rivalName = nameOfPal(rivalPal) || MECHS[(s.j - 1) % MECHS.length].n;
     // Left wireframe: the player's machine, cyan-tinted panel.
     s.gWire.setScale(1.7);
     s.gWire.setPosition(200 - c.x * 1.7, 380 - c.y * 1.7);
-    drawMecha(s.gWire, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], C_p1, 1, 0, 0, S_IDLE, 0, 1, MECHS[s.mi || 0].p);
-    // Right wireframe: the stage rival on its own Graphics.
+    drawMecha(s.gWire, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], C_p1, 1, 0, 0, S_IDLE, 0, 1, myPal);
+    // Right wireframe: the rival on its own Graphics.
     s.gWire2.clear();
     s.gWire2.setScale(1.7);
     s.gWire2.setPosition(600 - c.x * 1.7, 380 - c.y * 1.7);
-    drawMecha(s.gWire2, 0, 0, DIR_KEYS[M_floor(time / 450) % 4], C_cpu, 1, 0, 0, S_IDLE, 0, 1, m.p);
-    big = 'PROXIMO RIVAL';
+    drawMecha(s.gWire2, 0, 0, DIR_KEYS[M_floor(time / 450) % 4], C_cpu, 1, 0, 0, S_IDLE, 0, 1, rivalPal);
+    // Online there is no stage ladder, so the "Nth mission" line is meaningless there.
+    big = BOOT.mode === 'net' ? 'RIVAL EN LINEA' : 'PROXIMO RIVAL';
     big2 = 'VS';
     tint(ui.big, C_gold);
     ui.big.setY(52).setScale(0.72);
     ui.big2.setPosition(W / 2, 205);
     tint(ui.big2, C_gold);
-    setT(ui.sel[0], MECHS[s.mi || 0].n);
+    setT(ui.sel[0], myName);
     tint(ui.sel[0], C_p1);
     ui.sel[0].setPosition(200, 425);
-    setT(ui.sel[1], m.n);
-    tint(ui.sel[1], hex(m.p[1]));
+    setT(ui.sel[1], rivalName);
+    tint(ui.sel[1], hex(rivalPal[1]));
     ui.sel[1].setPosition(600, 425);
-    ne = ['', n > 5 ? 'MISION FINAL' : n + 'A MISION'];
+    ne = BOOT.mode === 'net' ? ['', ''] : ['', n > 5 ? 'MISION FINAL' : n + 'A MISION'];
     ui.ne[0].setPosition(W / 2, 470);
     tint(ui.ne[0], C_grid);
     ui.ne[1].setPosition(W / 2, 505);
@@ -3797,6 +3829,7 @@ export function bootGame(opts = {}) {
   if (opts.onMode) BOOT.onMode = opts.onMode;
   if (opts.onNameEdit) BOOT.onNameEdit = opts.onNameEdit;
   if (opts.onQuit) BOOT.onQuit = opts.onQuit;
+  if (opts.onState) BOOT.onState = opts.onState;
   BOOT.ai = opts.ai || (BOOT.mode === 'net' ? null : CpuController);
   if (opts.parent) config.parent = opts.parent;
   return new Phaser.Game(config);

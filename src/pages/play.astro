@@ -498,13 +498,13 @@ import Base from '../layouts/Base.astro';
   document.addEventListener('fullscreenchange', syncFullscreenUi);
   document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
-  // Keyboard shortcut: F toggles fullscreen, only when not typing.
-  // NOTE: F is also P2_4 (the second player's shield) in the cabinet key table, so
-  // pressing it during a 2P match both toggles fullscreen and fires that button.
-  // P1's keys (W/A/S/D + U/I/O/J/K/L + Enter) are untouched.
+  // Keyboard shortcut: F toggles fullscreen, only when not typing AND no live match.
+  // F is also P2_4 (the second cabinet player's shield), so during a fight it would
+  // resize the view mid-input on a shared keyboard. The toolbar button still works.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'f' && e.key !== 'F') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (liveMatch) return;
     const t = e.target as HTMLElement | null;
     const tag = t?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return;
@@ -515,13 +515,24 @@ import Base from '../layouts/Base.astro';
   syncFullscreenUi();
 
   let game: any = null;
+  // True while a live fight is on screen (reported by the game via onState). Used to
+  // suppress the F=fullscreen shortcut, since F is also a cabinet button (P2_4).
+  let liveMatch = false;
+  // Read-only probe so the menu e2e can assert the state the shortcut depends on.
+  (window as any).__liveMatch = () => liveMatch;
 
   function mount(opts: any) {
     if (game) {
       game.destroy(true);
       game = null;
     }
-    game = bootGame(opts);
+    liveMatch = false;
+    game = bootGame({
+      ...opts,
+      onState: (live: boolean) => {
+        liveMatch = live;
+      },
+    });
   }
 
   // Called from the in-game menu when the player picks ONLINE. Deferred so the
