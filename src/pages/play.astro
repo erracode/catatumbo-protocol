@@ -385,6 +385,13 @@ import Base from '../layouts/Base.astro';
   const hasRoom = !!(params.get('r') || hashParams.get('r'));
   const initialMode = params.get('mode') === 'net' || hasRoom ? 'net' : 'cpu';
   const debugMode = params.get('debug') === '1';
+  // Portals that forbid cross-player networking (YouTube Playables, some CrazyGames
+  // tiers) are built with PUBLIC_NET_ENABLED=false. Astro inlines PUBLIC_* vars into
+  // client scripts at build time; the game then hides the 2P ONLINE row and this page
+  // refuses to boot a net session even if the URL asks for one.
+  const netEnabled = import.meta.env.PUBLIC_NET_ENABLED !== 'false';
+  // A net request in a net-disabled build must fall back to CPU instead of failing.
+  const startMode = initialMode === 'net' && !netEnabled ? 'cpu' : initialMode;
 
   // Arcade click feedback on DOM buttons (works without any asset).
   document.getElementById('fs-toggle')?.addEventListener('click', () => sfxBlip(true));
@@ -582,7 +589,9 @@ import Base from '../layouts/Base.astro';
     });
   }
 
-  async function start(target: 'cpu' | 'net' = initialMode as 'cpu' | 'net') {
+  async   function start(target: 'cpu' | 'net' = startMode as 'cpu' | 'net') {
+    // A net-disabled build never opens a socket, even if something asked for net.
+    if (target === 'net' && !netEnabled) target = 'cpu';
     if (target === 'net') {
       setStatus('CONECTANDO A LA SALA…');
       try {
@@ -604,11 +613,11 @@ import Base from '../layouts/Base.astro';
         console.error(err);
         setStatus('MULTIJUGADOR NO DISPONIBLE — MODO CPU');
         setTimeout(() => setStatus(''), 2600);
-        mount({ mode: 'cpu', onMode: requestMode, debug: debugMode });
+        mount({ mode: 'cpu', onMode: requestMode, debug: debugMode, netEnabled });
       }
     } else {
       setStatus('');
-      mount({ mode: 'cpu', onMode: requestMode, debug: debugMode });
+      mount({ mode: 'cpu', onMode: requestMode, debug: debugMode, netEnabled });
     }
   }
 

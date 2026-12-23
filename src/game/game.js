@@ -41,7 +41,7 @@ const makeStorage = () => {
 // `myIndex` is which global unit index the LOCAL human controls (0 in CPU mode; in net
 // mode it is the player's seat). The camera and radial menu anchor to this unit, so
 // each client sees its own mecha up front without mirroring world coordinates.
-const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null, onState: null };
+const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null, onState: null, netEnabled: true };
 
 const W = 800;
 const H = 600;
@@ -2293,8 +2293,10 @@ const pointerToArcade = (s) => {
   // --- Attract menus: mode rows (stg 1) and machine roster rows (stg 2) ---
   if (s.md === MD_ATTRACT && s.stg > 0 && s.stg < 3) {
     if (s.stg === 1) {
-      [0, 1].forEach((k) => {
-        const y = 296 + k * 66;
+      // Row layout mirrors the draw pass: one row when online is disabled.
+      const modes = BOOT.netEnabled ? [0, 1] : [0];
+      modes.forEach((k, row) => {
+        const y = 296 + row * 66;
         if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
           s.mo = k;
           s.sfx.tick();
@@ -2449,14 +2451,15 @@ const handleInput = (s, time) => {
     const back = consumePressed(c, 'P1_2');
     // Mode select: the demo duel stays frozen behind the panel until a mode is locked in.
     if (s.stg === 1) {
-      if (L || R) s.mo ^= 1;
+      // With online disabled there is a single row, so L/R must not toggle to it.
+      if ((L || R) && BOOT.netEnabled) s.mo ^= 1;
       if (L || R) s.sfx.start();
       if (back) {
         s.stg = 0;
         s.sfx.start();
       } else if (ok) {
         s.sfx.start();
-        if (s.mo === 1) {
+        if (s.mo === 1 && BOOT.netEnabled) {
           // Online needs a Phaser reboot: the net session owns the boot options.
           if (BOOT.onMode) return BOOT.onMode('net');
           s.netNo = s.time.now + 2400;
@@ -3591,8 +3594,11 @@ const drawHud = (s, time) => {
     tint(ui.big, C_p1);
     ui.big.setY(104).setScale(0.9);
     ui.big2.setPosition(W / 2, 168);
-    [0, 1].forEach((k) => {
-      const y = 296 + k * 66;
+    // Builds shipped to portals that forbid cross-player networking set netEnabled=false:
+    // the online row is dropped entirely (not just disabled), so the only choice is CPU.
+    const modes = BOOT.netEnabled ? [0, 1] : [0];
+    modes.forEach((k, row) => {
+      const y = 296 + row * 66;
       const on = s.mo === k;
       g.fS(on ? 0x0b2430 : 0x040b11, on ? 0.95 : 0.8);
       g.fR(180, y, 440, 52);
@@ -3602,11 +3608,11 @@ const drawHud = (s, time) => {
         g.fS(C_gold, pulse);
         g.fillTriangle(150, y + 16, 150, y + 36, 168, y + 26);
       }
-      setT(ui.sel[k], k ? '2P  ONLINE' : '1P  VS CPU');
-      tint(ui.sel[k], on ? C_gold : 0xc8ccd8);
-      ui.sel[k].setPosition(W / 2, y + 26);
+      setT(ui.sel[row], k ? '2P  ONLINE' : '1P  VS CPU');
+      tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
+      ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = 'A/D: MODO   U: ACEPTAR   I: VOLVER';
+    card = (BOOT.netEnabled ? 'A/D: MODO' : '') + '   U: ACEPTAR   I: VOLVER';
     ui.card.setY(478);
     if (s.netNo > time) {
       card = 'ONLINE NO DISPONIBLE';
@@ -3830,6 +3836,7 @@ export function bootGame(opts = {}) {
   if (opts.onNameEdit) BOOT.onNameEdit = opts.onNameEdit;
   if (opts.onQuit) BOOT.onQuit = opts.onQuit;
   if (opts.onState) BOOT.onState = opts.onState;
+  if (opts.netEnabled !== undefined) BOOT.netEnabled = opts.netEnabled;
   BOOT.ai = opts.ai || (BOOT.mode === 'net' ? null : CpuController);
   if (opts.parent) config.parent = opts.parent;
   return new Phaser.Game(config);
