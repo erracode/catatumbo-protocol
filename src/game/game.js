@@ -1,9 +1,8 @@
-// Catatumbo Protocol — Platanus Hack 26 Arcade Challenge
+// Catatumbo Protocol
 // Simultaneous-turn mecha duel over Lake Maracaibo.
 //
-// Originally a single-file submission for the Platanus Hack 26 arcade cabinet.
-// This version runs standalone (Astro island) and supports online play via
-// Playroom Kit through a pluggable controller seam (see bootGame options.ai).
+// Runs standalone (Astro island) and supports online play via Playroom Kit
+// through a pluggable controller seam (see bootGame options.ai).
 
 import Phaser from 'phaser';
 
@@ -16,8 +15,8 @@ const S_MOVE = 'move', S_CLASH = 'clash', S_DIR = 'dir', S_GRAB = 'grab', S_IDLE
 const Q_NONE = 'none', Q_FLASH = 'flash', Q_SHARDS = 'shards', Q_TILE = 'tile', Q_VENT = 'vent', Q_RAYO = 'rayo', Q_CAT = 'cat', Q_LOCKED = 'locked', Q_DODGE = 'dodge', Q_THROW = 'throw', Q_RESOLVE = 'resolve', Q_JAB = 'jab', Q_HIT = 'hit', Q_ORBE = 'orbe', Q_CHARGE = 'charge', Q_SQUARE = 'square', Q_SAWTOOTH = 'sawtooth';
 const A_BURST = 'burst', A_VSLASH = 'vslash', A_LUNGE = 'lunge', A_HSLASH = 'hslash', A_PARRY = 'parry', MD_ATTRACT = 'attract';
 
-// Storage adapter: the original cabinet exposed window.platanusArcadeStorage.
-// Standalone we fall back to localStorage; a host can override via bootGame({ storage }).
+// Storage adapter: hosts that run the game inside an arcade shell can inject their own
+// via bootGame({ storage }). Standalone we fall back to localStorage.
 const makeStorage = () => {
   const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   return {
@@ -3807,7 +3806,7 @@ const drawHud = (s, time) => {
   setT(ui.sub, title ? sub : '');
   setT(ui.big, big);
   setT(ui.big2, big2);
-  setT(ui.vs[0], !play && s.stg === 0 ? 'PLATANUS HACK 26  CARACAS' : '');
+  setT(ui.vs[0], !play && s.stg === 0 ? 'ERRACODE  //  LAKE MARACAIBO' : '');
   ne.forEach((t, k) => setT(ui.ne[k], t));
   setT(ui.card, card);
   setT(ui.press, press);

@@ -1,9 +1,8 @@
 # Catatumbo Protocol
 
 A simultaneous-turn mecha duel over Lake Maracaibo. Both pilots commit their moves
-in secret, then watch the clash resolve at once. Originally built for the
-**Platanus Hack 26 — Arcade Challenge** (Caracas); now a standalone web game with
-online multiplayer.
+in secret, then watch the clash resolve at once. A standalone web game with online
+multiplayer.
 
 ## Stack
 
@@ -35,5 +34,4 @@ npm test         # turn-resolver smoke tests
 
 ## Credits
 
-Built for the Platanus Hack 26 arcade challenge. Mecha duel, simultaneous turns,
-Lake Maracaibo.
+Mecha duel, simultaneous turns, Lake Maracaibo.

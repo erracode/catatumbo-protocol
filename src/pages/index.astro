@@ -1160,7 +1160,7 @@ import Base from '../layouts/Base.astro';
     drawMecha(392, 192, 0.7, '#7E22CE', '#3B82F6', true);
     drawMecha(412, 345, 2.35, '#1D4ED8', '#EA580C', true);
 
-    // Caja superior izquierda: PLATANUS HACK 26 / VE // CARACAS (tachado) MARACAIBO
+    // Caja superior izquierda: CABINET / VE // LAKE MARACAIBO
     ctx.fillStyle = 'rgba(5, 7, 10, 0.9)';
     ctx.fillRect(10 * s, 10 * s, 156 * s, 54 * s);
     ctx.strokeStyle = '#FFD23F';
@@ -1169,24 +1169,10 @@ import Base from '../layouts/Base.astro';
 
     ctx.fillStyle = '#FFD23F';
     ctx.font = `bold ${Math.round(10 * s)}px monospace`;
-    ctx.fillText('PLATANUS HACK 26', 18 * s, 27 * s);
+    ctx.fillText('CABINET 01', 18 * s, 27 * s);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('VE // CARACAS', 18 * s, 45 * s);
-    ctx.strokeStyle = '#FF2A55';
-    ctx.lineWidth = 2.5 * s;
-    ctx.beginPath();
-    ctx.moveTo(50 * s, 41 * s);
-    ctx.lineTo(102 * s, 41 * s);
-    ctx.stroke();
-
-    ctx.save();
-    ctx.translate(106 * s, 49 * s);
-    ctx.rotate(-0.12);
-    ctx.fillStyle = '#FF2A55';
-    ctx.font = `bold italic ${Math.round(11 * s)}px sans-serif`;
-    ctx.fillText('MARACAIBO', 0, 0);
-    ctx.restore();
+    ctx.fillText('VE // MARACAIBO', 18 * s, 45 * s);
 
     // Marca superior derecha: ERRACODE
     ctx.fillStyle = '#CBD5E1';
@@ -1390,7 +1376,7 @@ import Base from '../layouts/Base.astro';
     ctx.fillText('LAKE MARACAIBO SECTOR', 26, 166);
     ctx.fillStyle = '#94A3B8';
     ctx.font = '10px monospace';
-    ctx.fillText('PLATANUS HACK 26 ORIGIN', 26, 192);
+    ctx.fillText('ERRACODE ORIGINAL', 26, 192);
     ctx.fillText('ERRACODE.PAGES.DEV', 26, 214);
 
     return makeTex(canvas);
