@@ -1,8 +1,11 @@
-// Menu + input e2e: covers the two navigation fixes that no other gate touches.
+// Menu + input e2e: covers the navigation and fullscreen fixes no other gate touches.
 //   1. Escape acts as "back" at every menu depth (mode select -> title, and the
 //      in-fight quit prompt is cancelled by it).
-//   2. The F=fullscreen shortcut is suppressed during a live match, because F is also
-//      the second cabinet player's shield (P2_4) and would resize the view mid-fight.
+//   2. Arcade starts the fight straight from the mode select (no machine roster).
+//   3. F toggles fullscreen even during a live match: F is P2_4 in the cabinet key
+//      table, but the game never consumes P2 codes, so the shortcut is free.
+//   4. The fullscreen toggle is an in-game DOM overlay inside #game-root (reachable
+//      while fullscreen) and clicking it does not leak into the cabinet mouse layer.
 // Run: node tools/e2e-menu.cjs
 const { chromium } = require('playwright');
 
@@ -43,7 +46,10 @@ const docKey = (page, k) => page.evaluate((kk) => {
   await page.goto(`${BASE}/play?mode=cpu&debug=1`, { waitUntil: 'commit' });
 
   const info = () => page.evaluate(() => window.__sceneInfo && window.__sceneInfo()).catch(() => null);
-  const live = () => page.evaluate(() => (window.__liveMatch ? window.__liveMatch() : null)).catch(() => null);
+  const inPlay = async () => {
+    const st = await info();
+    return !!(st && st.md === 'play' && st.ph !== 'over');
+  };
 
   // Wait for the scene + debug hooks.
   let ready = false;
@@ -68,7 +74,7 @@ const docKey = (page, k) => page.evaluate((kk) => {
   st = await info();
   check('Escape backs out of the mode select to the title', !!(st && st.md === 'attract' && st.stg === 0), st && { md: st.md, stg: st.stg });
 
-  // ---- F is suppressed during a live match ----
+  // ---- Fullscreen: in-game overlay button + F shortcut during a live match ----
   // Drive into a real match: title -> mode select -> play (arcade skips the roster).
   await key(page, 'Enter'); // title -> mode select
   await sleep(500);
@@ -77,28 +83,55 @@ const docKey = (page, k) => page.evaluate((kk) => {
   st = await info();
   check('confirming the mode starts the fight without a machine pick', !!(st && st.md === 'play'), st && { md: st.md, stg: st.stg });
 
-  // Wait past the intro so the match is live.
   let wentLive = false;
   for (let i = 0; i < 20; i++) {
     await sleep(400);
-    if (await live()) { wentLive = true; break; }
+    if (await inPlay()) { wentLive = true; break; }
   }
-  check('the match reports itself live (F shortcut suppressed)', wentLive);
+  check('the match is live', wentLive);
+  // Wait past the 3.2 s intro so the checks run on a real decision window.
+  await sleep(3500);
+
+  // The fullscreen toggle must live inside #game-root: once the game owns the
+  // fullscreen view the top bar is gone, so a toolbar button would be unreachable.
+  const toggleInsideGame = await page.evaluate(() => {
+    const b = document.getElementById('fs-toggle');
+    const root = document.getElementById('game-root');
+    return !!(b && root && root.contains(b));
+  });
+  check('the fullscreen toggle is in-game (inside #game-root)', toggleInsideGame);
 
   // Headless Chromium cannot actually enter fullscreen without a user gesture, so
   // observing document.fullscreenElement proves nothing. Instead, spy on the intent:
-  // stub requestFullscreen/exitFullscreen and count calls. During a live match the F
-  // handler must bail out BEFORE calling toggleFullscreen, so the counter stays at 0.
+  // stub requestFullscreen/exitFullscreen and count calls.
   await page.evaluate(() => {
     window.__fsCalls = 0;
     const proto = Element.prototype;
     proto.requestFullscreen = function () { window.__fsCalls++; return Promise.resolve(); };
     document.exitFullscreen = function () { window.__fsCalls++; return Promise.resolve(); };
   });
+  // F is P2_4 in the cabinet table, but the game never consumes P2 codes: it must
+  // toggle fullscreen even mid-fight.
   await docKey(page, 'f');
   await sleep(300);
-  const callsLive = await page.evaluate(() => window.__fsCalls);
-  check('pressing F during a live match does not toggle fullscreen', callsLive === 0, { calls: callsLive });
+  const callsAfterF = await page.evaluate(() => window.__fsCalls);
+  check('pressing F during a live match toggles fullscreen', callsAfterF > 0, { calls: callsAfterF });
+
+  // Clicking the in-game button must toggle fullscreen and must NOT leak the click
+  // into the cabinet mouse layer (window mousedown = confirm / P1_1). On a live
+  // decision window that would open the action menu (mp.o).
+  const before = await info();
+  await page.evaluate(() => (window.__fsCalls = 0));
+  await page.locator('#fs-toggle').click();
+  await sleep(400);
+  const callsAfterClick = await page.evaluate(() => window.__fsCalls);
+  const after = await info();
+  check('clicking the in-game toggle requests fullscreen', callsAfterClick > 0, { calls: callsAfterClick });
+  check(
+    'the toggle click does not leak into the cabinet input',
+    !!(before && after) && before.md === after.md && before.mp.o === after.mp.o,
+    { before: before && { md: before.md, o: before.mp.o }, after: after && { md: after.md, o: after.mp.o } }
+  );
 
   check('no fatal errors', errors.length === 0, errors.slice(0, 4));
 

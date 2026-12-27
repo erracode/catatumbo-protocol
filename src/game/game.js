@@ -40,7 +40,7 @@ const makeStorage = () => {
 // `myIndex` is which global unit index the LOCAL human controls (0 in CPU mode; in net
 // mode it is the player's seat). The camera and radial menu anchor to this unit, so
 // each client sees its own mecha up front without mirroring world coordinates.
-const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null, onState: null, netEnabled: true };
+const BOOT = { ai: null, storage: makeStorage(), mode: 'cpu', myIndex: 0, net: null, debug: false, onMode: null, onNameEdit: null, onQuit: null, netEnabled: true };
 
 const W = 800;
 const H = 600;
@@ -2011,17 +2011,6 @@ function create() {
 
 function update(time, delta) {
   handleInput(this, time);
-  // Report whether a live match is on screen. The host page uses this to suppress the
-  // F=fullscreen shortcut while playing: F is also P2_4 (the second cabinet player's
-  // shield), so on a shared keyboard it would resize the view mid-fight. Only fires on
-  // change so the host is not called every frame.
-  if (BOOT.onState) {
-    const live = this.md === S_PLAY && this.ph !== 'over';
-    if (live !== this.liveReported) {
-      this.liveReported = live;
-      try { BOOT.onState(live); } catch (e) {}
-    }
-  }
   // Net lobby: once both seats locked a machine, host fires the shared start signal
   // and each client applies the paired seats before entering the fight.
   if (this.stg === 3 && BOOT.mode === 'net' && BOOT.net) {
@@ -3792,7 +3781,6 @@ export function bootGame(opts = {}) {
   if (opts.onMode) BOOT.onMode = opts.onMode;
   if (opts.onNameEdit) BOOT.onNameEdit = opts.onNameEdit;
   if (opts.onQuit) BOOT.onQuit = opts.onQuit;
-  if (opts.onState) BOOT.onState = opts.onState;
   if (opts.netEnabled !== undefined) BOOT.netEnabled = opts.netEnabled;
   BOOT.ai = opts.ai || (BOOT.mode === 'net' ? null : CpuController);
   if (opts.parent) config.parent = opts.parent;

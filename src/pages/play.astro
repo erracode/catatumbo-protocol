@@ -10,20 +10,21 @@ import Base from '../layouts/Base.astro';
       <span class="play-bar-title" aria-label="Catatumbo Protocol">
         <span class="logo-a">CATATUMBO</span><span class="logo-b">PROTOCOL</span>
       </span>
+      <span class="play-bar-end" aria-hidden="true"></span>
+    </div>
+
+    <div id="game-root">
       <button
         type="button"
         id="fs-toggle"
-        class="fs-btn"
+        class="fs-btn fs-btn--ingame"
         aria-label="Enter fullscreen"
         aria-pressed="false"
         title="Fullscreen (F)"
       >
         <span class="fs-icon" aria-hidden="true">⛶</span>
-        <span class="fs-label pixel-font">FULLSCREEN</span>
       </button>
     </div>
-
-    <div id="game-root"></div>
     <div id="net-status" class="net-status" role="status" aria-live="polite" hidden>
       <span id="net-status-text" class="mono-font"></span>
       <button type="button" id="net-copy" class="net-copy pixel-font" hidden>COPIAR LINK</button>
@@ -65,12 +66,13 @@ import Base from '../layouts/Base.astro';
     background: #071019;
   }
 
-  /* Top bar: back link, title, fullscreen toggle */
+  /* Top bar: back link and title. The fullscreen toggle lives inside the game (see
+     .fs-btn--ingame) so it stays reachable once the game owns the fullscreen view. */
   .play-bar {
     width: 100%;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
     gap: 10px;
     padding: 6px 12px;
     border: none;
@@ -78,9 +80,15 @@ import Base from '../layouts/Base.astro';
     background: #05070a;
     flex: 0 0 auto;
   }
+  .play-home {
+    justify-self: start;
+  }
+  .play-bar-end {
+    justify-self: end;
+  }
   .play-bar-title {
+    justify-self: center;
     text-align: center;
-    flex: 1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -201,7 +209,26 @@ import Base from '../layouts/Base.astro';
     background: #ffd23f;
   }
 
+  /* In-game overlay: lives inside #game-root so it stays on screen while the game is
+     the fullscreen element. Icon only, bottom-right corner, out of the HUD's way. */
+  .fs-btn--ingame {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 5;
+    min-height: 0;
+    padding: 6px 9px;
+    opacity: 0.72;
+    transition: opacity 150ms ease-out, color 150ms ease-out, filter 200ms ease-out,
+      transform 120ms ease-out;
+  }
+  .fs-btn--ingame:hover,
+  .fs-btn--ingame:focus-visible {
+    opacity: 1;
+  }
+
   #game-root {
+    position: relative;
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
@@ -464,9 +491,10 @@ import Base from '../layouts/Base.astro';
   });
 
   // ---- Fullscreen (browser Fullscreen API on the #game-root container) ----
+  // The toggle lives INSIDE #game-root (.fs-btn--ingame), so it stays reachable when the
+  // game itself owns the fullscreen view (the top bar is hidden then).
   const gameRoot = document.getElementById('game-root');
   const fsBtn = document.getElementById('fs-toggle');
-  const fsLabel = fsBtn?.querySelector('.fs-label');
   const fsIcon = fsBtn?.querySelector('.fs-icon');
 
   function syncFullscreenUi() {
@@ -476,7 +504,6 @@ import Base from '../layouts/Base.astro';
       fsBtn.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
       fsBtn.setAttribute('title', active ? 'Exit fullscreen (F)' : 'Fullscreen (F)');
     }
-    if (fsLabel) fsLabel.textContent = active ? 'EXIT' : 'FULLSCREEN';
     if (fsIcon) fsIcon.textContent = active ? '⤢' : '⛶';
     gameRoot?.classList.toggle('is-fullscreen', active);
   }
@@ -501,17 +528,25 @@ import Base from '../layouts/Base.astro';
     }
   }
 
-  fsBtn?.addEventListener('click', toggleFullscreen);
+  // The game's mouse layer listens on window (left click = confirm, right = back), so a
+  // click on this DOM overlay must not leak into the cabinet input.
+  for (const ev of ['mousedown', 'mouseup']) {
+    fsBtn?.addEventListener(ev, (e) => e.stopPropagation());
+  }
+  fsBtn?.addEventListener('click', () => {
+    toggleFullscreen();
+    // Drop focus: otherwise Enter/Space would re-fire the button instead of the game.
+    fsBtn.blur();
+  });
   document.addEventListener('fullscreenchange', syncFullscreenUi);
   document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
-  // Keyboard shortcut: F toggles fullscreen, only when not typing AND no live match.
-  // F is also P2_4 (the second cabinet player's shield), so during a fight it would
-  // resize the view mid-input on a shared keyboard. The toolbar button still works.
+  // Keyboard shortcut: F toggles fullscreen unless the user is typing in a field.
+  // F is free during a match: the P2 cabinet map (P2_4 = F) is defined but the game
+  // never reads P2 codes, so F can toggle fullscreen at any time.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'f' && e.key !== 'F') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (liveMatch) return;
     const t = e.target as HTMLElement | null;
     const tag = t?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return;
@@ -522,24 +557,13 @@ import Base from '../layouts/Base.astro';
   syncFullscreenUi();
 
   let game: any = null;
-  // True while a live fight is on screen (reported by the game via onState). Used to
-  // suppress the F=fullscreen shortcut, since F is also a cabinet button (P2_4).
-  let liveMatch = false;
-  // Read-only probe so the menu e2e can assert the state the shortcut depends on.
-  (window as any).__liveMatch = () => liveMatch;
 
   function mount(opts: any) {
     if (game) {
       game.destroy(true);
       game = null;
     }
-    liveMatch = false;
-    game = bootGame({
-      ...opts,
-      onState: (live: boolean) => {
-        liveMatch = live;
-      },
-    });
+    game = bootGame(opts);
   }
 
   // Called from the in-game menu when the player picks ONLINE. Deferred so the
