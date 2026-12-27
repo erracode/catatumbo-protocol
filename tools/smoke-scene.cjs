@@ -172,7 +172,8 @@ const ok = (name, cond) => {
   for (let i = 0; i < 300; i++) await tick(16); // attract mode a few seconds
   ok('attract demo advanced past create', scene.tk > 0 || scene.q.us.length === 2);
 
-  // Cabinet flow: title (stg 0) -> mode select (stg 1) -> machine select (stg 2) -> fight.
+  // Cabinet flow: title (stg 0) -> mode select (stg 1) -> fight (arcade skips the
+  // machine roster, so confirming the mode starts the match directly).
   // Also drains the new-record screen: initials need one edge-triggered press per letter,
   // so the presses must be separated by ticks (controls.p is a single boolean).
   const enterFight = async () => {
@@ -180,12 +181,8 @@ const ok = (name, cond) => {
       press('u');
       await tick(60);
     }
-    for (let i = 0; i < 60 && scene.stg !== 2; i++) {
-      press('Enter');
-      await tick(60);
-    }
     for (let i = 0; i < 60 && scene.md !== 'play'; i++) {
-      press('Enter'); // machine select: confirm the highlighted machine
+      press('Enter');
       await tick(60);
     }
   };

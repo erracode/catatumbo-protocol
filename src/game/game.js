@@ -1439,11 +1439,12 @@ const MECH_FACES = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 
 // sixth is the Catatumbo boss and beating it ends the run.
 const MECH_PALS = [[0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e], [0x1d3a3a, 0xd8232f, 0xe6dcc0, 0x4ff3ff, 0xff8a1e]];
 
-// Player roster: the palette IS the machine. Every entry keeps MECH_PALS' five slots
+// Machine roster: the palette IS the machine. Every entry keeps MECH_PALS' five slots
 // ([dark, accent, cream, glow, hot]) and carries an arcade code plus a callsign.
-// Callsigns mirror the rival cities so select and briefing read as one world.
+// Callsigns are the lake cities: entry 0 is the pilot's home machine (MARACAIBO); the
+// rest are the arcade rivals in stage order and the online lobby picks.
 const MECHS = [
-  { c: 'MB-01', n: 'CABIMAS', p: [0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e] },
+  { c: 'MB-01', n: 'MARACAIBO', p: [0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e] },
   { c: 'MB-02', n: 'SAN FRANCISCO', p: [0x2a1a18, 0xd8232f, 0xe6dcc0, 0xffd23c, 0xff8a1e] },
   { c: 'MB-03', n: 'CIUDAD OJEDA', p: [0x13241a, 0x23a04a, 0xe6dcc0, 0x2bff7a, 0xffd23c] },
   { c: 'MB-04', n: 'SANTA RITA', p: [0x1a1a24, 0x5a6270, 0xe6dcc0, 0x35e9f2, 0xff8a1e] },
@@ -1582,14 +1583,9 @@ const makeBoltPoints = (x, y) => [{ x: x - 25, y: 0 }, { x: x + 15, y: y * 0.35 
 const unitColor = (i) => (i ? C_cpu : C_p1);
 
 // HUD callsign: online seats are P1/P2, the CPU gauntlet shows the chosen machine.
-const pilotName = (s, i) => (BOOT.mode === 'net' ? ['P1', 'P2'][i] : i === 0 ? MECHS[s.mi || 0].n : 'CPU');
+const pilotName = (s, i) => (BOOT.mode === 'net' ? ['P1', 'P2'][i] : i === 0 ? MECHS[0].n : 'CPU');
 
 // Lobby palette for a seat: the machine that seat locked, falling back to defaults.
-const lobbyPal = (seat) => {
-  const net = BOOT.net;
-  const idx = net && lobbyMechOf(net, seat);
-  return idx >= 0 ? [...MECHS[idx].p] : [...MECH_PALS[seat]];
-};
 // Machine index a seat locked in the lobby (-1 when unknown).
 const lobbyMechOf = (net, seat) => {
   const l = net.readLobby && net.readLobby();
@@ -1874,8 +1870,8 @@ const setupCameras = (s) => {
   s.hc = s.cameras.add(0, 0, W, H);
   main.setBounds(0, 0, WORLD_W, WORLD_H).setDeadzone(64, 44).startFollow(s.cf, false, 0.09, 0.09);
   const fixed = Object.values(s.ui).flat().filter((o) => !s.ui.tags.includes(o));
-  main.ignore([s.gUi, s.gWire, ...fixed]);
-  s.hc.ignore([s.gBg, s.gMap, s.gFx, s.gUnits, s.gTop, s.gWire2, ...s.ui.tags]);
+  main.ignore([s.gUi, s.gWire, s.gWire2, ...fixed]);
+  s.hc.ignore([s.gBg, s.gMap, s.gFx, s.gUnits, s.gTop, ...s.ui.tags]);
 };
 
 const updateCamera = (s, snap) => {
@@ -1937,11 +1933,13 @@ function create() {
   this.tk = 0;
   this.as = 0;
   this.top = [];
-  // Attract-menu state: 0 = title, 1 = mode select, 2 = machine select, 3 = net lobby.
+  // Attract-menu state: 0 = title, 1 = mode select, 3 = net lobby.
   this.stg = 0;
   this.mo = 0; // 0 = 1P vs CPU, 1 = 2P online
-  this.mi = 0; // selected machine in MECHS
+  this.mi = 0; // machine cursor in MECHS (net lobby)
   this.mj = [-1, -1]; // lobby: machine index chosen per seat (net mode)
+  this.lPx = -1; // last pointer coords seen by pointerToArcade (hover only on movement)
+  this.lPy = -1;
   this.lbOff = null; // lobby subscription cancel fn
   this.wt = ''; // net wait banner text
   this.wtS = 0;
@@ -2117,10 +2115,24 @@ const resetMatch = (s, mode, next) => {
   // rival as the CPU's first machine.
   if (BOOT.mode === 'net' && BOOT.net) {
     const net = BOOT.net;
-    if (lobbyMechOf(net, 0) >= 0) MECH_PALS[0] = lobbyPal(0);
-    if (lobbyMechOf(net, 1) >= 0) MECH_PALS[1] = lobbyPal(1);
+    // Prefer the live lobby snapshot, but fall back to the mj snapshot the start
+    // handshake required (both seats >= 0): the start signal can land a beat before
+    // the guest's shared-state cache reflects the last lobby write, which used to
+    // leave the rival painted with the default palette.
+    const pick = (seat) => {
+      const idx = lobbyMechOf(net, seat);
+      if (idx >= 0) return idx;
+      return s.mj && s.mj[seat] != null && s.mj[seat] >= 0 ? s.mj[seat] : -1;
+    };
+    const i0 = pick(0), i1 = pick(1);
+    if (i0 >= 0) MECH_PALS[0] = [...MECHS[i0].p];
+    if (i1 >= 0) MECH_PALS[1] = [...MECHS[i1].p];
   } else {
-    MECH_PALS[1] = [...MECHS[(s.j - 1) % MECHS.length].p];
+    // Arcade: the pilot always flies the home machine (MB-01 MARACAIBO); the rival
+    // climbs the roster from the second entry, so stage 1 is not a mirror match and
+    // the final stage (s.j > 5) wraps back to the home palette as the true mirror.
+    MECH_PALS[0] = [...MECHS[0].p];
+    MECH_PALS[1] = [...MECHS[s.j % MECHS.length].p];
   }
   s.q = newState(s.j, hp);
   s.gMap.clear();
@@ -2288,32 +2300,24 @@ const pointerToArcade = (s) => {
   const px = ptr.x;
   const py = ptr.y;
   if (px == null || py == null) return;
+  // The pointer only wins when it actually moves: pointerToArcade runs every frame, so
+  // a resting cursor used to overwrite the keyboard cursor (and the aim) each frame,
+  // making keys unusable. Now the last device the player touched takes over.
+  if (px === s.lPx && py === s.lPy) return;
+  s.lPx = px;
+  s.lPy = py;
 
-  // --- Attract menus: mode rows (stg 1) and machine roster rows (stg 2) ---
-  if (s.md === MD_ATTRACT && s.stg > 0 && s.stg < 3) {
-    if (s.stg === 1) {
-      // Row layout mirrors the draw pass: one row when online is disabled.
-      const modes = BOOT.netEnabled ? [0, 1] : [0];
-      modes.forEach((k, row) => {
-        const y = 296 + row * 66;
-        if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
-          s.mo = k;
-          s.sfx.tick();
-        }
-      });
-      return;
-    }
-    // stg 2: roster at x 408..776, rows every 42 from 214; left wireframe zone cycles too.
-    const n = MECHS.length;
-    let hit = -1;
-    for (let k = 0; k < n; k++) {
-      const y = 214 + k * 42;
-      if (px >= 408 && px <= 776 && py >= y - 15 && py <= y + 17) hit = k;
-    }
-    if (hit < 0 && px >= 40 && px <= 400 && py >= 150 && py <= 500) {
-      hit = M_max(0, M_min(n - 1, M_floor(((px - 40) / 360) * n)));
-    }
-    if (hit >= 0 && s.mi !== hit) s.mi = hit, s.sfx.tick();
+  // --- Attract menus: mode rows (stg 1) ---
+  if (s.md === MD_ATTRACT && s.stg === 1) {
+    // Row layout mirrors the draw pass: one row when online is disabled.
+    const modes = BOOT.netEnabled ? [0, 1] : [0];
+    modes.forEach((k, row) => {
+      const y = 296 + row * 66;
+      if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
+        s.mo = k;
+        s.sfx.tick();
+      }
+    });
     return;
   }
 
@@ -2464,23 +2468,10 @@ const handleInput = (s, time) => {
           s.netNo = s.time.now + 2400;
           return clearPressed(c);
         }
-        s.stg = 2;
-      }
-      return clearPressed(c);
-    }
-    // Machine select: cycle the roster, confirm applies the palette to P1 for the run.
-    if (s.stg === 2) {
-      const n = MECHS.length;
-      if (R) s.mi = (s.mi + 1) % n;
-      if (L) s.mi = (s.mi + n - 1) % n;
-      if (L || R) s.sfx.start();
-      if (back) {
-        s.stg = 1;
-        s.sfx.start();
-      } else if (ok) {
-        MECH_PALS[0] = [...MECHS[s.mi].p];
+        // Arcade has no machine select: the roster entries are palette recolours of one
+        // chassis, so there is nothing to choose. The pilot flies the home machine.
+        s.stg = 0;
         resetMatch(s, S_PLAY);
-        return s.sfx.start();
       }
       return clearPressed(c);
     }
@@ -3687,49 +3678,9 @@ const drawHud = (s, time) => {
     ui.card.setY(505);
     tint(ui.card, both ? C_gold : C_grid);
     tint(ui.press, C_gold);
-  } else if (!play) {
-    g.fS(0x01060a, 0.96);
-    g.fR(0, 0, W, H);
-    crtGrid(g, C_grid);
-    const m = MECHS[s.mi];
-    big = m.n;
-    big2 = m.c;
-    tint(ui.big, m.p[1]);
-    tint(ui.big2, C_grid);
-    ui.big.setY(66).setScale(0.62);
-    ui.big2.setPosition(W / 2, 126);
-    s.gWire.setScale(2.4);
-    const c = toIso(0, 0);
-    s.gWire.setPosition(200 - c.x * 2.4, 470 - c.y * 2.4);
-    drawMecha(s.gWire, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], C_p1, 1, 0, 0, S_IDLE, 0, 1, m.p);
-    MECHS.forEach((e, k) => {
-      const y = 214 + k * 42;
-      const on = s.mi === k;
-      if (on) {
-        g.fS(0x0b2430, 0.95);
-        g.fR(408, y - 15, 368, 32);
-        g.lS(2, C_gold, 1);
-        g.sR(408, y - 15, 368, 32);
-        g.fS(C_gold, pulse);
-        g.fillTriangle(390, y - 9, 390, y + 9, 402, y);
-      }
-      g.fS(e.p[1], 1);
-      g.fR(424, y - 8, 16, 16);
-      g.lS(1, e.p[3], 0.8);
-      g.sR(424, y - 8, 16, 16);
-      setT(ui.roC[k], e.c);
-      setT(ui.roN[k], e.n);
-      tint(ui.roC[k], on ? C_gold : C_grid);
-      tint(ui.roN[k], on ? '#ffffff' : '#c8ccd8');
-      ui.roC[k].setPosition(450, y);
-      ui.roN[k].setPosition(520, y);
-    });
-    card = 'A/D: MAQUINA   U: LISTO   I: VOLVER';
-    ui.card.setY(500);
-    tint(ui.card, C_grid);
   } else if (intro) {
-    // VS briefing (M.S.B.S. style): your machine left, the stage rival right,
-    // mirrored wireframes over opposing CRT grids, mission line below.
+    // Briefing (M.S.B.S. style): arcade shows a solo rival dossier centred on the CRT
+    // grid; online keeps the VS split with both human machines.
     g.fS(0x01060a, 0.97);
     g.fR(0, 0, W, H);
     // Opposing half-plates: cyan wash left, rival-tinted wash right.
@@ -3745,37 +3696,44 @@ const drawHud = (s, time) => {
     // there - it would paint the rival as the CPU's first machine and my machine as the
     // local roster cursor. Read the live palettes (MECH_PALS), which resetMatch() keeps
     // in sync for both modes. The display name follows the palette's accent colour.
+    const online = BOOT.mode === 'net';
     const myPal = MECH_PALS[meIdx()];
     const rivalPal = MECH_PALS[1 - meIdx()];
     const nameOfPal = (p) => {
       const hit = MECHS.find((m) => m.p[1] === p[1]);
       return hit ? hit.n : '';
     };
-    const myName = nameOfPal(myPal) || MECHS[s.mi || 0].n;
-    const rivalName = nameOfPal(rivalPal) || MECHS[(s.j - 1) % MECHS.length].n;
-    // Left wireframe: the player's machine, cyan-tinted panel.
-    s.gWire.setScale(1.7);
-    s.gWire.setPosition(200 - c.x * 1.7, 380 - c.y * 1.7);
-    drawMecha(s.gWire, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], C_p1, 1, 0, 0, S_IDLE, 0, 1, myPal);
-    // Right wireframe: the rival on its own Graphics.
+    const myName = nameOfPal(myPal) || MECHS[0].n;
+    const rivalName = nameOfPal(rivalPal) || MECHS[s.j % MECHS.length].n;
+    // The arcade briefing is the rival's dossier: every machine is a recolour of the
+    // same chassis, so a "your machine" side was noise. Online both seats are humans
+    // and the VS split stays.
+    if (online) {
+      // Left wireframe: the player's machine, cyan-tinted panel.
+      s.gWire.setScale(1.7);
+      s.gWire.setPosition(200 - c.x * 1.7, 380 - c.y * 1.7);
+      drawMecha(s.gWire, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], C_p1, 1, 0, 0, S_IDLE, 0, 1, myPal);
+      setT(ui.sel[0], myName);
+      tint(ui.sel[0], C_p1);
+      ui.sel[0].setPosition(200, 425);
+    }
+    // Rival wireframe: right panel online, centred as a solo dossier in the arcade.
+    const rx = online ? 600 : 400;
     s.gWire2.clear();
     s.gWire2.setScale(1.7);
-    s.gWire2.setPosition(600 - c.x * 1.7, 380 - c.y * 1.7);
+    s.gWire2.setPosition(rx - c.x * 1.7, 380 - c.y * 1.7);
     drawMecha(s.gWire2, 0, 0, DIR_KEYS[M_floor(time / 450) % 4], C_cpu, 1, 0, 0, S_IDLE, 0, 1, rivalPal);
     // Online there is no stage ladder, so the "Nth mission" line is meaningless there.
-    big = BOOT.mode === 'net' ? 'RIVAL EN LINEA' : 'PROXIMO RIVAL';
-    big2 = 'VS';
+    big = online ? 'RIVAL EN LINEA' : 'PROXIMO RIVAL';
+    big2 = online ? 'VS' : '';
     tint(ui.big, C_gold);
     ui.big.setY(52).setScale(0.72);
     ui.big2.setPosition(W / 2, 205);
     tint(ui.big2, C_gold);
-    setT(ui.sel[0], myName);
-    tint(ui.sel[0], C_p1);
-    ui.sel[0].setPosition(200, 425);
     setT(ui.sel[1], rivalName);
     tint(ui.sel[1], hex(rivalPal[1]));
-    ui.sel[1].setPosition(600, 425);
-    ne = BOOT.mode === 'net' ? ['', ''] : ['', n > 5 ? 'MISION FINAL' : n + 'A MISION'];
+    ui.sel[1].setPosition(rx, 425);
+    ne = online ? ['', ''] : ['', n > 5 ? 'MISION FINAL' : n + 'A MISION'];
     ui.ne[0].setPosition(W / 2, 470);
     tint(ui.ne[0], C_grid);
     ui.ne[1].setPosition(W / 2, 505);

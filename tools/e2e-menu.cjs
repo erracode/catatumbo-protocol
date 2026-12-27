@@ -69,16 +69,14 @@ const docKey = (page, k) => page.evaluate((kk) => {
   check('Escape backs out of the mode select to the title', !!(st && st.md === 'attract' && st.stg === 0), st && { md: st.md, stg: st.stg });
 
   // ---- F is suppressed during a live match ----
-  // Drive into a real match: mode select -> machine select -> play.
+  // Drive into a real match: title -> mode select -> play (arcade skips the roster).
   await key(page, 'Enter'); // title -> mode select
   await sleep(500);
-  await key(page, 'Enter'); // mode select -> machine select (1P vs CPU is the default)
-  await sleep(500);
-  st = await info();
-  check('confirming the mode opens machine select', !!(st && st.md === 'attract' && st.stg === 2), st && { md: st.md, stg: st.stg });
-
-  await key(page, 'Enter'); // machine select -> play
+  await key(page, 'Enter'); // mode select -> play (1P vs CPU is the default)
   await sleep(800);
+  st = await info();
+  check('confirming the mode starts the fight without a machine pick', !!(st && st.md === 'play'), st && { md: st.md, stg: st.stg });
+
   // Wait past the intro so the match is live.
   let wentLive = false;
   for (let i = 0; i < 20; i++) {
