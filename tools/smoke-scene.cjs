@@ -115,7 +115,15 @@ const scene = {
   },
   cameras: { main: camMain, add() { return { ignore() {} }; } },
   sound,
-  input: { activePointer: { x: 400, y: 300 } },
+  // Phaser InputPlugin surface the game touches: the pointer plus the event emitter the
+  // touch layer subscribes to.
+  input: {
+    activePointer: { x: 400, y: 300, wasTouch: false },
+    ev: {},
+    on(k, fn) { (this.ev[k] = this.ev[k] || []).push(fn); },
+    off(k, fn) { this.ev[k] = (this.ev[k] || []).filter((f) => f !== fn); },
+    emit(k, arg) { (this.ev[k] || []).forEach((f) => f(arg)); },
+  },
 };
 
 const ctx = {
@@ -321,6 +329,39 @@ const ok = (name, cond) => {
     mouseOk = scene.mp.row !== before;
   }
   ok('mouse hover moves the radial menu cursor', mouseOk);
+
+  // Touch layer: a finger tap resolves the same hover (with forgiving hit boxes) and
+  // injects the confirm edge (P1_1) itself; a mouse pointer is left to the window layer.
+  let hitOk = false;
+  let tapOk = false;
+  if (scene.ph === 'choose') {
+    scene.touch = false;
+    scene.mp.o = 0;
+    scene.mp.col = 2;
+    const dc2 = S.dialCenter(scene);
+    // 90 px above the top-left plate centre: outside its mouse box (|dy| < 14) and
+    // nearer to it than to the other two plates, inside the finger radius (100).
+    setPtr(dc2.x - 78, dc2.y - 128 - 90);
+    S.pointerToArcade(scene);
+    const mouseCol = scene.mp.col;
+    scene.touch = true;
+    setPtr(dc2.x - 78, dc2.y - 128 - 90 + 1);
+    S.pointerToArcade(scene);
+    hitOk = mouseCol === 2 && scene.mp.col === 0;
+
+    scene.touch = false;
+    scene.c.h.P1_1 = false;
+    scene.c.p.P1_1 = false;
+    scene.input.emit('pointerdown', { wasTouch: false }); // mouse: window mousedown owns it
+    const mouseInjected = scene.c.h.P1_1 || scene.c.p.P1_1;
+    scene.input.emit('pointerdown', { wasTouch: true });
+    const held = scene.c.h.P1_1 && scene.c.p.P1_1 && scene.touch === true;
+    scene.input.emit('pointerup', { wasTouch: true });
+    tapOk = !mouseInjected && held && !scene.c.h.P1_1;
+    scene.c.p.P1_1 = false; // the synthetic press is consumed on the next tick; drop it here
+  }
+  ok('finger hit boxes are forgiving, mouse boxes stay tight', hitOk);
+  ok('touch pointers inject P1_1, mouse pointers do not', tapOk);
 
   // Throw quadrant must be measured from the LOCAL seat. In net mode the guest is
   // seat 1, so aiming from vw[0] would mirror the direction.

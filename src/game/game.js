@@ -263,6 +263,7 @@ const createControls = (scene) => {
   // The pointer's position is resolved per-frame in pointerToArcade (below),
   // which writes the equivalent stick direction for the hovered cell/option.
   const onPointerDown = (e) => {
+    scene.touch = false; // last device wins: mouse hover keeps the tight hit boxes
     if (e.button === 0) {
       if (!controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
       controls.h.P1_1 = true;
@@ -279,6 +280,26 @@ const createControls = (scene) => {
   window.addEventListener('mousedown', onPointerDown);
   window.addEventListener('mouseup', onPointerUp);
   window.addEventListener('contextmenu', onContextMenu);
+
+  // ---- Touch layer: a tap is pointer-move plus confirm ----
+  // Phaser tracks touch on the same activePointer, so pointerToArcade resolves the tap
+  // position to a menu plate / cell / card. What a finger cannot produce is the click,
+  // so touch injects the confirm press (P1_1) itself, held until the finger lifts.
+  // Mouse pointers are ignored here: the window mousedown layer above owns them.
+  const onTouchDown = (pointer) => {
+    if (!pointer.wasTouch) return;
+    scene.touch = true; // last device wins: finger taps get forgiving hit boxes
+    if (!controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
+    controls.h.P1_1 = true;
+  };
+  const onTouchUp = (pointer) => {
+    if (!pointer.wasTouch) return;
+    controls.h.P1_1 = false;
+  };
+  scene.input.on('pointerdown', onTouchDown);
+  scene.input.on('pointerup', onTouchUp);
+  scene.input.on('pointerupoutside', onTouchUp);
+
   scene.events.once('shutdown', () => {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -286,6 +307,9 @@ const createControls = (scene) => {
     window.removeEventListener('mousedown', onPointerDown);
     window.removeEventListener('mouseup', onPointerUp);
     window.removeEventListener('contextmenu', onContextMenu);
+    scene.input.off('pointerdown', onTouchDown);
+    scene.input.off('pointerup', onTouchUp);
+    scene.input.off('pointerupoutside', onTouchUp);
   });
 
   return controls;
@@ -1940,6 +1964,9 @@ function create() {
   this.mj = [-1, -1]; // lobby: machine index chosen per seat (net mode)
   this.lPx = -1; // last pointer coords seen by pointerToArcade (hover only on movement)
   this.lPy = -1;
+  // True when the last pointer device was a finger (or the device only has a coarse
+  // pointer): switches hover hit boxes to finger-sized and the on-screen copy to touch.
+  this.touch = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   this.lbOff = null; // lobby subscription cancel fn
   this.wt = ''; // net wait banner text
   this.wtS = 0;
@@ -1975,7 +2002,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o }, selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]] });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2300,6 +2327,21 @@ const pointerToArcade = (s) => {
   if (s.md === MD_ATTRACT && s.stg === 1) {
     // Row layout mirrors the draw pass: one row when online is disabled.
     const modes = BOOT.netEnabled ? [0, 1] : [0];
+    if (s.touch) {
+      // Finger: nearest row plate inside a forgiving radius (a tap on the footer card
+      // stays outside it, so it never silently starts the online mode).
+      let best = -1;
+      let bd = 1e9;
+      modes.forEach((k, row) => {
+        const d = (px - 400) * (px - 400) + (py - (296 + row * 66 + 26)) * (py - (296 + row * 66 + 26));
+        if (d < bd) bd = d, best = k;
+      });
+      if (best >= 0 && px >= 160 && px <= 640 && bd < 48 * 48 && s.mo !== best) {
+        s.mo = best;
+        s.sfx.tick();
+      }
+      return;
+    }
     modes.forEach((k, row) => {
       const y = 296 + row * 66;
       if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
@@ -2337,6 +2379,20 @@ const pointerToArcade = (s) => {
     const side = cx < 530 ? 1 : -1;
     const cardX = side > 0 ? M_min(W - 174, cx + 88) : M_max(14, cx - 262);
     const cardY = M_max(100, M_min(H - 170 - opts.length * 43, cy - 83));
+    if (s.touch) {
+      // Finger: nearest card inside a forgiving radius (cards are 43 px apart).
+      let best = -1;
+      let bd = 1e9;
+      opts.forEach((_, k) => {
+        const d = (px - (cardX + 76)) * (px - (cardX + 76)) + (py - (cardY + k * 43 + 18)) * (py - (cardY + k * 43 + 18));
+        if (d < bd) bd = d, best = k;
+      });
+      if (best >= 0 && bd < 110 * 110 && s.ci !== best) {
+        s.ci = best;
+        s.sfx.tick();
+      }
+      return;
+    }
     opts.forEach((_, k) => {
       const y = cardY + k * 43;
       if (px >= cardX && px <= cardX + 160 && py >= y && py <= y + 38 && s.ci !== k) {
@@ -2369,10 +2425,25 @@ const pointerToArcade = (s) => {
     const cy = dc.y;
     const dx = px - cx;
     const dy = py - cy;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    const tch = s.touch;
     if (!s.mp.o) {
       // Categories: three plates; hovering one opens its column (single-level shortcut).
       const cats = [[-78, -128], [78, -128], [0, 128]];
+      if (tch) {
+        // Finger: nearest plate inside a generous radius (the mouse boxes are too thin).
+        let best = -1;
+        let bd = 1e9;
+        for (let k = 0; k < 3; k++) {
+          const d = (px - cx - cats[k][0]) * (px - cx - cats[k][0]) + (py - cy - cats[k][1]) * (py - cy - cats[k][1]);
+          if (d < bd) bd = d, best = k;
+        }
+        if (best >= 0 && bd < 100 * 100 && s.mp.col !== best) {
+          s.mp.col = best;
+          s.mp.row = M_min(s.mp.row, buildMenu(u)[best].length - 1);
+          s.sfx.tick();
+        }
+        return;
+      }
       for (let k = 0; k < 3; k++) {
         if (Math.abs(dx - cats[k][0]) < 54 && Math.abs(dy - cats[k][1]) < 14 && s.mp.col !== k) {
           s.mp.col = k;
@@ -2386,10 +2457,28 @@ const pointerToArcade = (s) => {
     const col = buildMenu(u)[s.mp.col];
     const side = s.mp.col === 0 ? -1 : 1;
     const stepA = M_min(0.42, 2.5 / col.length);
-    col.forEach((act, ri) => {
+    const optAt = (ri) => {
       const a = 0.25 + (ri - (col.length - 1) / 2) * stepA;
-      const ox = cx + side * M_cos(a) * 132;
-      const oy = cy + M_sin(a) * 110;
+      return [cx + side * M_cos(a) * 132, cy + M_sin(a) * 110];
+    };
+    if (tch) {
+      // Finger: nearest option plate (the dial centre stays outside the radius, so a tap
+      // on the centre keeps the current row instead of snapping to a random option).
+      let best = -1;
+      let bd = 1e9;
+      col.forEach((_, ri) => {
+        const [ox, oy] = optAt(ri);
+        const d = (px - ox) * (px - ox) + (py - oy) * (py - oy);
+        if (d < bd) bd = d, best = ri;
+      });
+      if (best >= 0 && bd < 90 * 90 && s.mp.row !== best) {
+        s.mp.row = best;
+        s.sfx.tick();
+      }
+      return;
+    }
+    col.forEach((act, ri) => {
+      const [ox, oy] = optAt(ri);
       if (Math.abs(px - ox) < 62 && Math.abs(py - oy) < 13 && s.mp.row !== ri) {
         s.mp.row = ri;
         s.sfx.tick();
@@ -3340,6 +3429,7 @@ const drawHud = (s, time) => {
   const pulse = 0.62 + M_sin(time / 130) * 0.3;
   const us = s.q.us;
   const play = s.md === S_PLAY;
+  const tch = !!s.touch; // touch copy: the keyboard hints are useless on a phone
   const arc = (x, y, r, a, b, color, width, alpha = 1) => {
     g.lS(width, color, alpha);
     g.beginPath();
@@ -3409,7 +3499,7 @@ const drawHud = (s, time) => {
     }
   } else if (play && aiming) {
     ph = 'APUNTA ' + ACTIONS[s.sel.a].n;
-    hint = 'U: CONFIRMAR   I: VOLVER';
+    hint = tch ? 'TOCA: CONFIRMAR   ↩: VOLVER' : 'U: CONFIRMAR   I: VOLVER';
   } else if (play && s.ph === S_CHOOSE && !canAct(me)) {
     ph = me.o ? 'EXPUESTO' : ST_NAME[me.st];
     hint = 'SIN ACCION';
@@ -3417,19 +3507,19 @@ const drawHud = (s, time) => {
     ph = 'ORDEN FIJADA';
     hint = time > s.cRdy ? 'LISTOS' : 'CPU CIFRADA...';
   } else if (play && s.ph === S_CLASH) {
-    ph = 'CHOQUE // U: CONFIRMAR';
+    ph = tch ? 'CHOQUE // TOCA: CONFIRMAR' : 'CHOQUE // U: CONFIRMAR';
     hint = 'PARRY>EST>FINTA>PARRY  BURST>EST/FINTA';
   } else if (play && s.ph === Q_THROW) {
     ph = 'ATRAPADO // LANZA';
-    hint = 'U: LANZAR';
+    hint = tch ? 'TOCA: LANZAR' : 'U: LANZAR';
   } else if (s.ph === Q_RESOLVE) ph = s.bn;
   if (play && !s.tl && s.wa) {
     ph = 'SIGUES AHI?';
-    hint = 'PULSA';
+    hint = tch ? 'TOCA' : 'PULSA';
   } else if (play && aiming) {
     const a = s.sel.a;
     hint = s.ph === S_CHOOSE
-      ? s.mp.o ? 'U: ELEGIR   I: VOLVER' : 'U: VER OPCIONES'
+      ? s.mp.o ? (tch ? 'TOCA: ELEGIR   ↩: VOLVER' : 'U: ELEGIR   I: VOLVER') : (tch ? 'TOCA: VER OPCIONES' : 'U: VER OPCIONES')
       : STRIKE_ACTS.includes(a) ? 'ROJO = ALCANCE'
       : a === A_PARRY ? 'PARRY: FRENTE'
       : a === S_GRAB ? 'ESCENARIO = ARMA' : hint;
@@ -3556,13 +3646,13 @@ const drawHud = (s, time) => {
     crtGrid(g, C_grid);
     g.fS(C_grid, 1);
     g.fR(255, 45, 290, 19);
-    card = 'WASD: MOVER Y ELEGIR\nU: ACEPTAR' + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
+    card = (tch ? 'TOCA: ELEGIR Y ACEPTAR' : 'WASD: MOVER Y ELEGIR\nU: ACEPTAR') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
     big = 'CATATUMBO';
     big2 = 'PROTOCOL';
     tint(ui.big, C_gold);
     ui.big.setY(122).setScale(1);
     ui.big2.setPosition(W / 2, 184);
-    press = blinkOn ? 'PULSA START' : '';
+    press = blinkOn ? (tch ? 'TOCA LA PANTALLA' : 'PULSA START') : '';
   } else if (!play && s.stg === 1) {
     // Mode select: the demo is frozen behind a full CRT plate.
     g.fS(0x01060a, 0.96);
@@ -3591,7 +3681,7 @@ const drawHud = (s, time) => {
       tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
       ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = (BOOT.netEnabled ? 'A/D: MODO' : '') + '   U: ACEPTAR   I: VOLVER';
+    card = tch ? 'TOCA: ACEPTAR   ↩: VOLVER' : (BOOT.netEnabled ? 'A/D: MODO' : '') + '   U: ACEPTAR   I: VOLVER';
     ui.card.setY(478);
     if (s.netNo > time) {
       card = 'ONLINE NO DISPONIBLE';
@@ -3663,7 +3753,7 @@ const drawHud = (s, time) => {
     const oppJoined = l && l['seat-' + (1 - my)] && l['seat-' + (1 - my)].joined;
     if (both) card = 'PREPARANDO COMBATE...';
     else if (!oppJoined) card = blinkOn ? 'COMPARTE EL LINK PARA INVITAR' : '';
-    else card = 'A/D: MAQUINA   U: LISTO   O: NOMBRE   I: SALIR';
+    else card = tch ? 'TOCA: ELEGIR Y LISTO   ≡: NOMBRE   ↩: SALIR' : 'A/D: MAQUINA   U: LISTO   O: NOMBRE   I: SALIR';
     ui.card.setY(505);
     tint(ui.card, both ? C_gold : C_grid);
     tint(ui.press, C_gold);
@@ -3734,11 +3824,11 @@ const drawHud = (s, time) => {
     const won = win === (BOOT.mode === 'net' ? BOOT.myIndex : 0);
     title = win < 0 ? 'EMPATE' : !won ? 'DERROTA' : BOOT.mode === 'net' ? 'VICTORIA' : s.j > 5 ? 'PROTOCOLO LISTO' : 'ETAPA ' + s.j + ' SUPERADA';
     titleColor = win < 0 ? C_bolt : won ? C_p1 : C_cpu;
-    sub = 'PUNTOS ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'SIGUIENTE' : 'PULSA START') : ' ');
+    sub = 'PUNTOS ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'SIGUIENTE' : tch ? 'TOCA PARA SEGUIR' : 'PULSA START') : ' ');
   } else if (s.ph === 'name') {
     title = 'NUEVO RECORD';
     titleColor = C_bolt;
-    sub = 'PUNTOS ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\nW/S: LETRA  U: SIGUE';
+    sub = 'PUNTOS ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\n' + (tch ? 'TOCA: SIGUE' : 'W/S: LETRA  U: SIGUE');
   }
   if (title) {
     drawLabelSlab(g, W / 2 - 222, 112, 444, 52, titleColor, true);
@@ -3760,7 +3850,7 @@ const drawHud = (s, time) => {
   // Delay the wait banner so a turn that resolves in under 250 ms never flashes it.
   setT(ui.wait, play && s.wt && s.time.now - s.wtS > 250 ? s.wt : '');
   // Quit prompt overlays the wait banner slot when armed.
-  if (s.qu) setT(ui.wait, 'SALIR AL MENU?  U = SI   I = NO');
+  if (s.qu) setT(ui.wait, tch ? 'SALIR AL MENU?  TOCA = SI   ↩ = NO' : 'SALIR AL MENU?  U = SI   I = NO');
 };
 
 // Boot last: every helper above is initialised before Phaser can call create().

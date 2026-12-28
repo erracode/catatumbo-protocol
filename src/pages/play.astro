@@ -14,6 +14,14 @@ import Base from '../layouts/Base.astro';
     </div>
 
     <div id="game-root">
+      <div id="touch-pad" class="touch-pad" role="group" aria-label="Game controls">
+        <button type="button" id="touch-back" class="fs-btn touch-btn" aria-label="Back" title="Back">
+          ATRÁS
+        </button>
+        <button type="button" id="touch-menu" class="fs-btn touch-btn" aria-label="Menu" title="Menu">
+          MENÚ
+        </button>
+      </div>
       <button
         type="button"
         id="fs-toggle"
@@ -227,6 +235,36 @@ import Base from '../layouts/Base.astro';
     opacity: 1;
   }
 
+  /* Touch overlay: BACK (P1_2) and MENU (P1_3) are the two cabinet codes a finger cannot
+     produce (right click, O). Hidden on mouse-only devices; shown on coarse pointers or
+     after the first touch (page script toggles .is-on). */
+  .touch-pad {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    z-index: 5;
+    display: none;
+    gap: 8px;
+  }
+  .touch-pad.is-on {
+    display: flex;
+  }
+  .touch-btn {
+    min-width: 64px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    opacity: 0.85;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .touch-btn:active {
+    opacity: 1;
+    transform: translateY(1px);
+  }
+
   #game-root {
     position: relative;
     flex: 1 1 auto;
@@ -234,6 +272,11 @@ import Base from '../layouts/Base.astro';
     min-height: 0;
     background: #05070a;
     overflow: hidden;
+    /* A finger drag on the board must steer the game, not scroll or zoom the page. */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* Fullscreen: fill the viewport, letterbox the 4:3 Phaser canvas via FIT */
@@ -391,6 +434,22 @@ import Base from '../layouts/Base.astro';
   }
   .name-editor__input:focus {
     box-shadow: inset 0 0 0 1.5px #00f0ff, inset 0 0 0 3px #ffd23f;
+  }
+
+  /* Phones: compact the top bar so the board keeps the pixels. */
+  @media (max-width: 640px) {
+    .play-bar {
+      padding: 4px 8px;
+      gap: 6px;
+    }
+    .play-bar-title {
+      font-size: 12px;
+      letter-spacing: 0.06em;
+    }
+    .play-home {
+      padding: 5px 8px;
+      font-size: 9px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -555,6 +614,31 @@ import Base from '../layouts/Base.astro';
   });
 
   syncFullscreenUi();
+
+  // ---- Touch controls (no keyboard on phones) ----
+  // Taps on the board are handled inside the game (tap = point + confirm). Two cabinet
+  // codes have no finger equivalent: BACK (P1_2) and MENU (P1_3). These overlay buttons
+  // dispatch the exact window keys the keyboard layer reads - Escape is P1_2, O is P1_3
+  // (CABINET_KEYS) - so the game stays on one input pipeline. They live inside #game-root
+  // so fullscreen keeps them.
+  const touchPad = document.getElementById('touch-pad');
+  if (touchPad && window.matchMedia?.('(pointer: coarse)').matches) touchPad.classList.add('is-on');
+  window.addEventListener('touchstart', () => touchPad?.classList.add('is-on'), { once: true, passive: true });
+
+  function wireTouchButton(id: string, key: string) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    // A tap on a DOM button also synthesizes mousedown/mouseup, which the game's mouse
+    // layer listens for on window: stop them so the button never confirms a move.
+    for (const ev of ['mousedown', 'mouseup']) btn.addEventListener(ev, (e) => e.stopPropagation());
+    btn.addEventListener('click', () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+      btn.blur();
+    });
+  }
+  wireTouchButton('touch-back', 'Escape');
+  wireTouchButton('touch-menu', 'o');
 
   let game: any = null;
 
