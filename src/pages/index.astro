@@ -4,47 +4,47 @@ import Base from '../layouts/Base.astro';
 
 <Base
   title="CATATUMBO PROTOCOL — 1996 SEGA Saturn / PSX Archive Edition"
-  description="Combate táctico de mechas 1v1 por turnos simultáneos sobre el Lago de Maracaibo. Archive Edition para navegador."
+  description="1v1 tactical mecha combat with simultaneous turns on Lake Maracaibo. Archive Edition for the browser."
 >
   <div id="content" class="landing-shell starfield-radar-bg">
-    <!-- Capa CRT -->
+    <!-- CRT layer -->
     <div class="crt-overlay" aria-hidden="true"></div>
 
     <!-- ===================================================================== -->
-    <!-- ESCENARIO 3D INTERACTIVO -->
-    <div id="three-stage" title="Arrastra para girar la caja en 360°"></div>
+    <!-- INTERACTIVE 3D STAGE -->
+    <div id="three-stage" title="Drag to spin the case in 360°"></div>
 
-    <!-- PISTA DE SCROLL -->
+    <!-- SCROLL TRACK -->
     <div id="scroll-track" aria-hidden="true"></div>
 
     <!-- ===================================================================== -->
-    <!-- OVERLAYS DE ZONA: el copy vive sobre la caja 3D; solo el activo se ve. -->
+    <!-- ZONE OVERLAYS: copy sits on the 3D case; only the active one is visible. -->
     <!-- ===================================================================== -->
     <div id="zone-layer" class="zone-layer">
 
-      <!-- STOP 01 — CARÁTULA (frente) -->
+      <!-- STOP 01 — COVER (front) -->
       <article class="zone-copy zone-copy--hero" data-stop="0">
         <div class="zone-card">
           <div class="zone-topline">
             <span class="pixel-font text-[10px] text-[#FFD23F]">ARCHIVE EDITION • NTSC-U • SLUS-1996-MCBO</span>
-            <span class="mono-font text-[11px] text-[#00F0FF] font-bold">SCROLL: GIRA LA CAJA ↓</span>
+            <span class="mono-font text-[11px] text-[#00F0FF] font-bold">SCROLL: SPIN THE CASE ↓</span>
           </div>
           <h1 class="virtual-title text-4xl sm:text-5xl md:text-6xl leading-none">CATATUMBO</h1>
           <h2 class="virtual-subtitle text-3xl sm:text-4xl md:text-5xl leading-tight mt-1">PROTOCOL</h2>
           <p class="zone-lead">
-            Duelo de mechas <strong>1v1 por turnos simultáneos</strong> sobre el Lago de Maracaibo.
-            Ambos pilotos comprometen su maniobra en secreto y la resuelven a la vez.
+            A <strong>1v1 mecha duel with simultaneous turns</strong> on Lake Maracaibo.
+            Both pilots commit their move in secret and it resolves at once.
           </p>
           <p class="zone-body">
-            Predice al rival, encadena <strong>posturas</strong>, gasta <strong>Guts</strong> en especiales
-            y sobrevive al relámpago eterno del Catatumbo.
+            Read your rival, chain <strong>stances</strong>, spend <strong>Guts</strong> on specials
+            and survive the eternal lightning of Catatumbo.
           </p>
           <div class="zone-cta-wrap">
-            <a href="/play" class="play-cta" aria-label="Jugar Catatumbo Protocol">
+            <a href="/play" class="play-cta" aria-label="Play Catatumbo Protocol">
               <span class="play-cta__coin" aria-hidden="true">&#9654;</span>
               <span class="play-cta__body">
-                <span class="play-cta__label pixel-font">JUGAR</span>
-                <span class="play-cta__sub mono-font"><span class="blink-coin">INSERT COIN</span> &middot; MODOS Y M&Aacute;QUINAS DENTRO DEL JUEGO</span>
+                <span class="play-cta__label pixel-font">PLAY</span>
+                <span class="play-cta__sub mono-font"><span class="blink-coin">INSERT COIN</span> &middot; MODES AND MECHS INSIDE THE GAME</span>
               </span>
               <span class="play-cta__arrow" aria-hidden="true">&#8594;</span>
             </a>
@@ -52,48 +52,48 @@ import Base from '../layouts/Base.astro';
         </div>
       </article>
 
-      <!-- STOP 02 — LOMO / OBI STRIP (ficha técnica + mechas) -->
+      <!-- STOP 02 — SPINE / OBI STRIP (specs + mechs) -->
       <article class="zone-copy zone-copy--left" data-stop="1">
         <div class="zone-card">
           <div class="zone-topline">
             <span class="pixel-font text-[11px] text-[#00F0FF]">MACHINE SELECT</span>
             <span class="mono-font text-[11px] text-slate-300">OBI: SLUS-1996-MCBO</span>
           </div>
-          <h2 class="zone-title">FICHA TÉCNICA</h2>
+          <h2 class="zone-title">TECH SPEC</h2>
           <dl class="zone-spec">
-            <div><dt>GÉNERO</dt><dd>Táctica isométrica · turnos simultáneos</dd></div>
-            <div><dt>JUGADORES</dt><dd>1 (CPU) / 2 (online)</dd></div>
-            <div><dt>PLATAFORMA</dt><dd>Navegador · Phaser 3.87</dd></div>
-            <div><dt>FORMATO</dt><dd>1 archivo · 0 assets · 100% procedural</dd></div>
+            <div><dt>GENRE</dt><dd>Isometric tactics · simultaneous turns</dd></div>
+            <div><dt>PLAYERS</dt><dd>1 (CPU) / 2 (online)</dd></div>
+            <div><dt>PLATFORM</dt><dd>Browser · Phaser 3.87</dd></div>
+            <div><dt>FORMAT</dt><dd>1 file · 0 assets · 100% procedural</dd></div>
           </dl>
           <div class="zone-mech-detail">
             <div id="mech-blueprint-svg" class="zone-blueprint" aria-hidden="true"></div>
             <div class="zone-mech-meta">
               <div id="bp-code" class="mono-font text-[11px] text-[#FFD23F] font-bold">MBV-04-MCBO</div>
               <div id="bp-name" class="display-font text-lg font-bold italic text-[#00F0FF] leading-none">VR.RELAMPAGO</div>
-              <div id="bp-weapons" class="mono-font text-[11px] text-[#FFD23F] font-bold leading-snug">RAYO OCULTO · CORTE V/H</div>
-              <div id="bp-stats" class="mono-font text-[10px] text-slate-300">HP: 160 | VEL: ALTA | POSTURA: BALANCE</div>
-              <div id="bp-sector" class="pixel-font text-[10px] text-[#00F0FF]">SECTOR: PUENTE RAFAEL URDANETA</div>
+              <div id="bp-weapons" class="mono-font text-[11px] text-[#FFD23F] font-bold leading-snug">HIDDEN BOLT · V/H SLASH</div>
+              <div id="bp-stats" class="mono-font text-[10px] text-slate-300">HP: 160 | SPD: HIGH | STANCE: BALANCE</div>
+              <div id="bp-sector" class="pixel-font text-[10px] text-[#00F0FF]">SECTOR: RAFAEL URDANETA BRIDGE</div>
             </div>
           </div>
           <div class="zone-mechs">
-            <div id="mech-card-0" class="mech-card active" role="img" aria-label="Máquina VR.RELAMPAGO: equilibrada, rayo">
+            <div id="mech-card-0" class="mech-card active" role="img" aria-label="VR.RELAMPAGO mech: balanced, bolt">
               <span class="mono-font text-[11px] text-[#00F0FF] font-bold">VR.RELAMPAGO</span>
-              <span class="mono-font text-[10px] text-slate-400">Equilibrado · Rayo</span>
+              <span class="mono-font text-[10px] text-slate-400">Balanced · Bolt</span>
             </div>
-            <div id="mech-card-1" class="mech-card" role="img" aria-label="Máquina VR.PALAFITO: anfibia, evasión">
+            <div id="mech-card-1" class="mech-card" role="img" aria-label="VR.PALAFITO mech: amphibious, evasion">
               <span class="mono-font text-[11px] text-[#10F57A] font-bold">VR.PALAFITO</span>
-              <span class="mono-font text-[10px] text-slate-400">Anfibio · Evasión</span>
+              <span class="mono-font text-[10px] text-slate-400">Amphibious · Evasion</span>
             </div>
-            <div id="mech-card-2" class="mech-card" role="img" aria-label="Máquina VR.URDANETA: pesada, cañón">
+            <div id="mech-card-2" class="mech-card" role="img" aria-label="VR.URDANETA mech: heavy, cannon">
               <span class="mono-font text-[11px] text-[#FF2A55] font-bold">VR.URDANETA</span>
-              <span class="mono-font text-[10px] text-slate-400">Pesado · Cañón</span>
+              <span class="mono-font text-[10px] text-slate-400">Heavy · Cannon</span>
             </div>
           </div>
         </div>
       </article>
 
-      <!-- STOP 03 — CONTRAPORTADA (dorso amarillo) -->
+      <!-- STOP 03 — BACK COVER (yellow back) -->
       <article class="zone-copy zone-copy--right" data-stop="2">
         <div class="saturn-backcover zone-backcover">
           <div class="zone-topline">
@@ -101,16 +101,16 @@ import Base from '../layouts/Base.astro';
             <span class="mono-font text-[10px] text-black/70 font-bold">1 OR 2 PLAYERS</span>
           </div>
           <h2 class="text-lg sm:text-xl font-bold italic uppercase tracking-tight text-black leading-tight">
-            ¡ARMAGEDÓN TÁCTICO SOBRE EL LAGO DE MARACAIBO!
+            TACTICAL ARMAGEDDON ON LAKE MARACAIBO!
           </h2>
           <p class="mono-font text-[12px] font-bold text-black/90 leading-snug">
-            Pilota tu Virtualoid en duelos tácticos simultáneos. Acciones secretas, orden por velocidad y el relámpago eterno del Catatumbo.
+            Fly your Virtualoid in simultaneous tactical duels. Secret actions, speed-ordered resolution and the eternal lightning of Catatumbo.
           </p>
           <div class="zone-shots">
-            <figure><div class="vo-frame"><canvas id="shot-1" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Duelo:</strong> ambos eligen en secreto.</figcaption></figure>
-            <figure><div class="vo-frame"><canvas id="shot-2" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Rayo Catatumbo:</strong> 12 DMG.</figcaption></figure>
-            <figure><div class="vo-frame"><canvas id="shot-3" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Palafitos:</strong> rompe cobertura.</figcaption></figure>
-            <figure><div class="vo-frame"><canvas id="shot-4" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Posturas:</strong> encadena y remata.</figcaption></figure>
+            <figure><div class="vo-frame"><canvas id="shot-1" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Duel:</strong> both pick in secret.</figcaption></figure>
+            <figure><div class="vo-frame"><canvas id="shot-2" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Catatumbo bolt:</strong> 12 DMG.</figcaption></figure>
+            <figure><div class="vo-frame"><canvas id="shot-3" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Palafitos:</strong> breaks cover.</figcaption></figure>
+            <figure><div class="vo-frame"><canvas id="shot-4" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Stances:</strong> chain and finish.</figcaption></figure>
           </div>
           <div class="zone-barcode">
             <div class="barcode-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -119,89 +119,89 @@ import Base from '../layouts/Base.astro';
         </div>
       </article>
 
-      <!-- STOP 04a — ESQUINA INTERIOR TAPA (ORIGEN / HISTORIA) -->
+      <!-- STOP 04a — INNER COVER CORNER (ORIGIN / STORY) -->
       <article class="zone-copy zone-copy--left" data-stop="3">
         <div class="zone-card">
-          <div class="zone-label pixel-font text-[11px]">ORIGEN</div>
-          <h2 class="zone-title">¿POR QUÉ EL CATATUMBO?</h2>
+          <div class="zone-label pixel-font text-[11px]">ORIGIN</div>
+          <h2 class="zone-title">WHY CATATUMBO?</h2>
           <p class="zone-body">
-            Una carta de amor al arcade japonés de los 90 —<em>Cyber Troopers</em>, <em>Mecha
-            Simultactics</em>— plantada en suelo zuliano: el <strong>Lago de Maracaibo</strong>, el
-            <strong>Puente Rafael Urdaneta</strong> y los <strong>palafitos</strong>.
+            A love letter to 90s Japanese arcade —<em>Cyber Troopers</em>, <em>Mecha
+            Simultactics</em>— planted in Zulia soil: <strong>Lake Maracaibo</strong>, the
+            <strong>Rafael Urdaneta Bridge</strong> and the <strong>palafitos</strong>.
           </p>
           <p class="zone-body">
-            El <strong>Relámpago del Catatumbo</strong> no es decoración: cae sobre el tablero y
-            castiga a quien estacione mal. Los rivales son ciudades del Zulia —<strong>Cabimas,
-            San Francisco, Ciudad Ojeda, Santa Rita, Mene Grande</strong>— y el jefe final es el
-            propio <strong>Catatumbo</strong>.
+            The <strong>Catatumbo Lightning</strong> is not decoration: it falls on the board and
+            punishes anyone who parks badly. The rivals are Zulia cities —<strong>Cabimas,
+            San Francisco, Ciudad Ojeda, Santa Rita, Mene Grande</strong>— and the final boss is
+            <strong>Catatumbo</strong> itself.
           </p>
         </div>
       </article>
 
-      <!-- STOP 04b — MANUAL INTERIOR (CÓMO SE HIZO) -->
+      <!-- STOP 04b — INNER MANUAL (HOW IT WAS MADE) -->
       <article class="zone-copy zone-copy--right" data-stop="4">
         <div class="zone-card">
-          <div class="zone-label pixel-font text-[11px]">CÓMO SE HIZO</div>
-          <h2 class="zone-title">INGENIERÍA EN UN ARCHIVO</h2>
+          <div class="zone-label pixel-font text-[11px]">HOW IT WAS MADE</div>
+          <h2 class="zone-title">ENGINEERING IN ONE FILE</h2>
           <p class="zone-body">
-            El reto no fue diseñar el juego: fue que <strong>arte, sonido y netcode</strong> vivieran en
-            un solo archivo, sin cargar un solo asset.
+            The challenge was not designing the game: it was making <strong>art, sound and netcode</strong> live in
+            a single file, without loading a single asset.
           </p>
           <ul class="zone-facts">
-            <li><span class="mono-font text-[#00F0FF] font-bold">ARTE:</span> todo se dibuja con Graphics de Phaser y texturas de canvas en runtime.</li>
-            <li><span class="mono-font text-[#00F0FF] font-bold">AUDIO:</span> cero .mp3. Todo sintetizado con la Web Audio API.</li>
-            <li><span class="mono-font text-[#00F0FF] font-bold">BYTES:</span> IIFE, renombrado de ~648 props y minificado con SWC.</li>
-            <li><span class="mono-font text-[#00F0FF] font-bold">ONLINE:</span> netcode <em>host-authoritative</em>: el host resuelve y broadcastea; cero desync.</li>
+            <li><span class="mono-font text-[#00F0FF] font-bold">ART:</span> everything is drawn with Phaser Graphics and canvas textures at runtime.</li>
+            <li><span class="mono-font text-[#00F0FF] font-bold">AUDIO:</span> zero .mp3. Everything synthesized with the Web Audio API.</li>
+            <li><span class="mono-font text-[#00F0FF] font-bold">BYTES:</span> IIFE, ~648 props renamed and minified with SWC.</li>
+            <li><span class="mono-font text-[#00F0FF] font-bold">ONLINE:</span> <em>host-authoritative</em> netcode: the host resolves and broadcasts; zero desync.</li>
           </ul>
           <dl class="zone-spec">
-            <div><dt>CONTROLES</dt><dd>WASD mueve · U acc.1 · I acc.2 · Enter start</dd></div>
+            <div><dt>CONTROLS</dt><dd>WASD move · U action 1 · I action 2 · Enter start</dd></div>
           </dl>
         </div>
       </article>
 
-      <!-- STOP 04c — CD SUPERFICIE (MÚSICA) -->
+      <!-- STOP 04c — CD SURFACE (MUSIC) -->
       <article class="zone-copy zone-copy--left" data-stop="5">
         <div class="zone-card">
-          <div class="zone-label pixel-font text-[11px]">BANDA SONORA</div>
+          <div class="zone-label pixel-font text-[11px]">SOUNDTRACK</div>
           <h2 class="zone-title">"COQUIVACOA STEEL"</h2>
           <p class="zone-body">
-            <strong>Gaita zuliana cruzada con techno</strong>: tambora, charrasca, cuatro y furruco
-            reimaginados como loop de combate a <strong>185 BPM</strong>.
+            <strong>Zulia gaita crossed with techno</strong>: tambora, charrasca, cuatro and furruco
+            reimagined as a combat loop at <strong>185 BPM</strong>.
           </p>
           <ul class="zone-facts">
-            <li><span class="mono-font text-[#FFD23F] font-bold">TAMBORA</span> patrón 6/8 · <span class="mono-font text-[#FFD23F] font-bold">CHARRASCA</span> raspado</li>
-            <li><span class="mono-font text-[#FFD23F] font-bold">CUATRO</span> strum con delay LFO · <span class="mono-font text-[#FFD23F] font-bold">FURRUCO</span> low-end</li>
-            <li>Kick 170→40 Hz · progresión i–iv–V–i en La menor</li>
+            <li><span class="mono-font text-[#FFD23F] font-bold">TAMBORA</span> 6/8 pattern · <span class="mono-font text-[#FFD23F] font-bold">CHARRASCA</span> scrape</li>
+            <li><span class="mono-font text-[#FFD23F] font-bold">CUATRO</span> strum with LFO delay · <span class="mono-font text-[#FFD23F] font-bold">FURRUCO</span> low-end</li>
+            <li>Kick 170→40 Hz · i–iv–V–i progression in A minor</li>
           </ul>
         </div>
       </article>
 
-      <!-- STOP 04d — CENTRO DEL CD (GAMEPLAY + CTA) -->
+      <!-- STOP 04d — CD CENTER (GAMEPLAY + CTA) -->
       <article class="zone-copy zone-copy--left" data-stop="6">
         <div class="zone-card">
           <div class="zone-label pixel-font text-[11px]">GAMEPLAY</div>
-          <h2 class="zone-title">CÓMO SE JUEGA</h2>
+          <h2 class="zone-title">HOW TO PLAY</h2>
           <p class="zone-lead">
-            Duelo <strong>1v1 por turnos simultáneos</strong> en tablero isométrico. Elegís sin ver la
-            acción rival; ambas se resuelven juntas, ordenadas por <strong>velocidad</strong>.
+            A <strong>1v1 simultaneous-turn duel</strong> on an isometric board. You pick without seeing the
+            rival action; both resolve together, ordered by <strong>speed</strong>.
           </p>
           <dl class="zone-spec">
-            <div><dt>MOVIMIENTO</dt><dd>mover · dodge · teleport</dd></div>
-            <div><dt>ATAQUE</dt><dd>V-Slash · H-Slash · parry · grab</dd></div>
-            <div><dt>ESPECIAL</dt><dd>40 Guts: Rayo · Orbe · Carga · Vent</dd></div>
+            <div><dt>MOVE</dt><dd>move · dodge · teleport</dd></div>
+            <div><dt>ATTACK</dt><dd>V-Slash · H-Slash · parry · grab</dd></div>
+            <div><dt>SPECIAL</dt><dd>40 Guts: Bolt · Orb · Charge · Vent</dd></div>
           </dl>
         </div>
       </article>
 
 
     <!-- ===================================================================== -->
-    <!-- HUD INFERIOR DE PROGRESO + CONTROL MANUAL DE TAPA Y CD                -->
+    <!-- BOTTOM PROGRESS HUD + MANUAL CASE AND CD CONTROL                     -->
     <!-- ===================================================================== -->
     <div class="fixed bottom-3 left-3 right-3 z-40 pointer-events-none">
       <div class="max-w-4xl mx-auto bg-[#05070A]/95 border border-slate-700 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-[4px_4px_0px_#000000] pointer-events-auto hud-cut">
         <div class="flex items-center gap-2.5">
           <span id="hud-stage-label" class="pixel-font text-[9px] sm:text-[10px] text-[#FFD23F] tabular-nums">
-            01 / 04 • PORTADA
+            01 / 04 • COVER
           </span>
           <div class="w-24 sm:w-36 h-2 bg-slate-800 border border-slate-600">
             <div id="scroll-progress-bar" class="h-full bg-gradient-to-r from-[#00F0FF] via-[#FFD23F] to-[#10F57A] w-0 transition-[width] duration-150 ease-out"></div>
@@ -209,17 +209,17 @@ import Base from '../layouts/Base.astro';
         </div>
 
         <div class="flex items-center gap-2">
-          <span class="mono-font text-[11px] text-slate-400 hidden sm:inline">Arrastra caja 360°</span>
-          <button type="button" id="btn-bgm" class="btn-brutal bgm-btn pixel-font text-[9px] px-2.5 py-1 font-bold cursor-pointer" style="--btn-col: #ffd23f" aria-pressed="false" aria-label="Reproducir la banda sonora Coquivacoa Steel">
+          <span class="mono-font text-[11px] text-slate-400 hidden sm:inline">Drag case 360°</span>
+          <button type="button" id="btn-bgm" class="btn-brutal bgm-btn pixel-font text-[9px] px-2.5 py-1 font-bold cursor-pointer" style="--btn-col: #ffd23f" aria-pressed="false" aria-label="Play the Coquivacoa Steel soundtrack">
             <span class="bgm-icon bgm-icon--play" aria-hidden="true">♪</span>
             <span class="bgm-icon bgm-icon--stop bgm-hidden" aria-hidden="true">■</span>
-            <span class="bgm-label">MÚSICA</span>
+            <span class="bgm-label">MUSIC</span>
           </button>
           <button type="button" id="btn-manual-lid" class="btn-brutal pixel-font text-[9px] px-2.5 py-1 font-bold cursor-pointer" style="--btn-col: #00f0ff">
-            ABRIR / CERRAR TAPA
+            OPEN / CLOSE CASE
           </button>
-          <a href="/play" class="btn-brutal hud-cta pixel-font text-[10px] px-3 py-1.5 font-bold cursor-pointer" style="--btn-col: #ff2a55" aria-label="Jugar Catatumbo Protocol ahora">
-            <span aria-hidden="true">&#9654;</span> JUGAR
+          <a href="/play" class="btn-brutal hud-cta pixel-font text-[10px] px-3 py-1.5 font-bold cursor-pointer" style="--btn-col: #ff2a55" aria-label="Play Catatumbo Protocol now">
+            <span aria-hidden="true">&#9654;</span> PLAY
           </a>
         </div>
       </div>
@@ -240,7 +240,7 @@ import Base from '../layouts/Base.astro';
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   }
 
-  /* 100% esquinas rectas industriales (0px border-radius en toda la UI) */
+  /* 100% industrial straight corners (0px border-radius across the whole UI) */
   .landing-shell *,
   .landing-shell *::before,
   .landing-shell *::after {
@@ -269,7 +269,7 @@ import Base from '../layouts/Base.astro';
     position: relative;
   }
 
-  /* Fondo espacial estrellado + grilla radar verde del Lago de Maracaibo */
+  /* Starry space background + green radar grid of Lake Maracaibo */
   .starfield-radar-bg {
     background-color: #05070a;
     background-image:
@@ -305,7 +305,7 @@ import Base from '../layouts/Base.astro';
     font-family: 'Space Grotesk', sans-serif;
   }
 
-  /* Títulos inclinados estilo Virtual On: Cyber Troopers */
+  /* Slanted Virtual On style titles: Cyber Troopers */
   .virtual-title {
     font-family: 'Space Grotesk', sans-serif;
     font-weight: 700;
@@ -390,7 +390,7 @@ import Base from '../layouts/Base.astro';
     outline-offset: 3px;
   }
 
-  /* Contraportada amarilla estilo SEGA Saturn */
+  /* Yellow back cover in SEGA Saturn style */
   .saturn-backcover {
     background-color: var(--saturn-yellow);
     color: #05070a;
@@ -405,7 +405,7 @@ import Base from '../layouts/Base.astro';
     background: #061217;
   }
 
-  /* Tarjetas informativas de mecha (no clickeables) */
+  /* Mecha info cards (not clickable) */
   .mech-card {
     border: 1px solid #334155;
     background: #070e16;
@@ -498,7 +498,7 @@ import Base from '../layouts/Base.astro';
       radial-gradient(40% 40% at 50% 50%, rgba(255, 210, 63, 0.05) 0%, transparent 70%);
   }
 
-  /* Pista de Scrollytelling de 7 paradas (~700vh) */
+  /* Scrollytelling track with 7 stops (~700vh) */
   #scroll-track {
     position: relative;
     height: 700vh;
@@ -507,7 +507,7 @@ import Base from '../layouts/Base.astro';
   }
 
   /* =========================================================================
-     OVERLAYS DE ZONA — el copy vive sobre la caja; solo el activo se ve.
+     ZONE OVERLAYS — copy lives on the case; only the active one is visible.
      ========================================================================= */
   .zone-layer {
     position: fixed;
@@ -846,7 +846,7 @@ import Base from '../layouts/Base.astro';
     .zone-mini-cta:hover { background: #10f57a18; }
   }
 
-  /* Contraportada amarilla (dorso) */
+  /* Yellow back cover (back side) */
   .zone-backcover {
     width: min(460px, 92vw);
     max-height: calc(100vh - 140px);
@@ -889,7 +889,7 @@ import Base from '../layouts/Base.astro';
   .barcode-bars span:nth-child(odd) { width: 2px; }
   .barcode-bars span:nth-child(even) { width: 5px; }
 
-  /* Mobile: la tarjeta se ancla abajo, la caja respira arriba */
+  /* Mobile: the card anchors at the bottom, the case breathes above */
   @media (max-width: 1023px) {
     .zone-copy,
     .zone-copy--hero,
@@ -983,17 +983,17 @@ import Base from '../layouts/Base.astro';
   });
 
   // =========================================================================
-  // 1. PINTURA PROCEDURAL DE LA CARÁTULA OFICIAL (PORTADA + SUPERFICIE DEL CD)
+  // 1. PROCEDURAL PAINT OF THE OFFICIAL COVER (FRONT + CD SURFACE)
   // =========================================================================
   function paintOfficialCoverArt(ctx: CanvasRenderingContext2D, size: number) {
     ctx.imageSmoothingEnabled = false;
     const s = size / 512;
 
-    // Fondo nocturno del Lago de Maracaibo
+    // Night background of Lake Maracaibo
     ctx.fillStyle = '#071117';
     ctx.fillRect(0, 0, size, size);
 
-    // Grilla isométrica verde
+    // Green isometric grid
     ctx.strokeStyle = 'rgba(16, 245, 122, 0.18)';
     ctx.lineWidth = Math.max(1, 1.5 * s);
     for (let i = -size; i < size * 2; i += 34 * s) {
@@ -1008,7 +1008,7 @@ import Base from '../layouts/Base.astro';
       ctx.stroke();
     }
 
-    // Costa verde isométrica
+    // Green isometric coast
     ctx.fillStyle = '#152A22';
     ctx.beginPath();
     ctx.moveTo(0, 140 * s);
@@ -1027,7 +1027,7 @@ import Base from '../layouts/Base.astro';
     ctx.closePath();
     ctx.fill();
 
-    // Agua azul turquesa del Lago
+    // Turquoise blue lake water
     ctx.fillStyle = '#0A516D';
     ctx.beginPath();
     ctx.moveTo(290 * s, 0);
@@ -1089,7 +1089,7 @@ import Base from '../layouts/Base.astro';
     drawPalafito(160, 325);
     drawPalafito(182, 336);
 
-    // Relámpagos amarillos del Catatumbo
+    // Yellow Catatumbo lightning bolts
     const drawLightning = (points: number[][]) => {
       ctx.strokeStyle = '#F59E0B';
       ctx.lineWidth = 8 * s;
@@ -1109,7 +1109,7 @@ import Base from '../layouts/Base.astro';
     drawLightning([[315, 0], [302, 110], [316, 175], [295, 285]]);
     drawLightning([[402, 0], [392, 70], [406, 115], [390, 170]]);
 
-    // 4 Mechas con sables láser cian
+    // 4 mechs with cyan laser sabers
     const drawMecha = (
       x: number,
       y: number,
@@ -1179,7 +1179,7 @@ import Base from '../layouts/Base.astro';
     ctx.font = `bold ${Math.round(10 * s)}px monospace`;
     ctx.fillText('ERRACODE', 442 * s, 22 * s);
 
-    // Título principal inferior: CATATUMBO PROTOCOL
+    // Main lower title: CATATUMBO PROTOCOL
     ctx.save();
     ctx.font = `900 italic ${Math.round(52 * s)}px sans-serif`;
     ctx.textAlign = 'center';
@@ -1213,7 +1213,7 @@ import Base from '../layouts/Base.astro';
     return makeTex(canvas);
   }
 
-  // Textura circular para RingGeometry del CD con brillo iridiscente y etiqueta
+  // Circular texture for the CD RingGeometry with iridescent sheen and label
   function createPrintedDiscTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -1222,7 +1222,7 @@ import Base from '../layouts/Base.astro';
 
     paintOfficialCoverArt(ctx, 512);
 
-    // Brillo holográfico / iridiscente encima de la impresión
+    // Holographic / iridescent sheen over the print
     const grad = ctx.createLinearGradient(0, 0, 512, 512);
     grad.addColorStop(0, 'rgba(0, 240, 255, 0.24)');
     grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.08)');
@@ -1231,14 +1231,14 @@ import Base from '../layouts/Base.astro';
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Borde exterior plateado del CD
+    // Silver outer rim of the CD
     ctx.strokeStyle = '#F8FAFC';
     ctx.lineWidth = 10;
     ctx.beginPath();
     ctx.arc(256, 256, 250, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Aro acrílico central del disco
+    // Central acrylic ring of the disc
     ctx.strokeStyle = '#CBD5E1';
     ctx.lineWidth = 14;
     ctx.beginPath();
@@ -1248,7 +1248,7 @@ import Base from '../layouts/Base.astro';
     return makeTex(canvas);
   }
 
-  // Obi Strip japonés + lomo estilo SEGA Saturn / PS1
+  // Japanese Obi strip + SEGA Saturn / PS1 style spine
   function createObiSpineTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 96;
@@ -1263,7 +1263,7 @@ import Base from '../layouts/Base.astro';
     ctx.lineWidth = 3;
     ctx.strokeRect(2, 2, 44, 508);
 
-    // Mitad derecha: Obi Strip japonés amarillo/rojo estilo SEGA Saturn
+    // Right half: yellow/red Japanese Obi strip in SEGA Saturn style
     ctx.fillStyle = '#FFD23F';
     ctx.fillRect(48, 0, 48, 512);
     ctx.fillStyle = '#E60067';
@@ -1466,7 +1466,7 @@ import Base from '../layouts/Base.astro';
   }
 
   // =========================================================================
-  // 3. ESCENA THREE.JS + FIX DEFINITIVO DEL CD VISIBLEMENTE EXTRAÍDO
+  // 3. THREE.JS SCENE + DEFINITIVE FIX FOR THE VISIBLELY EXTRACTED CD
   // =========================================================================
   let scene: THREE.Scene;
   let camera: THREE.PerspectiveCamera;
@@ -1522,7 +1522,7 @@ import Base from '../layouts/Base.astro';
     const discTex = createPrintedDiscTexture();
     const manualTex = createManualInsideTexture();
 
-    // 1. Bandeja trasera negra (Z = -0.11 para dejar espacio holgado al CD)
+    // 1. Black back tray (Z = -0.11 to leave room for the CD)
     const trayMat = new THREE.MeshLambertMaterial({ color: 0x101620 });
     const backCoverMat = new THREE.MeshBasicMaterial({ map: backTex });
     const backMaterials = [trayMat, trayMat, trayMat, trayMat, trayMat, backCoverMat];
@@ -1537,12 +1537,12 @@ import Base from '../layouts/Base.astro';
     spindleMesh.position.set(0, 0, -0.02);
     jewelCaseGroup.add(spindleMesh);
 
-    // 2. Grupo del CD (centrado en X = 0, Y = 0 sobre su eje)
+    // 2. CD group (centered at X = 0, Y = 0 on its axis)
     discGroup = new THREE.Group();
     discGroup.position.set(0, 0, 0.02);
     jewelCaseGroup.add(discGroup);
 
-    // RingGeometry plano con normales DoubleSide para cero z-fighting y máxima nitidez
+    // Flat RingGeometry with DoubleSide normals for zero z-fighting and max sharpness
     const ringGeo = new THREE.RingGeometry(0.24, 1.24, 36, 1);
     const uvAttr = ringGeo.attributes.uv;
     const posAttr = ringGeo.attributes.position;
@@ -1556,7 +1556,7 @@ import Base from '../layouts/Base.astro';
     const discMesh = new THREE.Mesh(ringGeo, discMat);
     discGroup.add(discMesh);
 
-    // Aro acrílico central transparente del CD
+    // Transparent central acrylic ring of the CD
     const clearHubGeo = new THREE.RingGeometry(0.14, 0.25, 24);
     const clearHubMat = new THREE.MeshBasicMaterial({
       color: 0xe2e8f0,
@@ -1580,7 +1580,7 @@ import Base from '../layouts/Base.astro';
     coverPlane.position.set(caseW / 2, 0, 0.045);
     frontLidGroup.add(coverPlane);
 
-    // Interior de la tapa (Manual de operación)
+    // Case interior (operation manual)
     const manualPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(caseW - 0.12, caseH - 0.12),
       new THREE.MeshBasicMaterial({ map: manualTex })
@@ -1589,7 +1589,7 @@ import Base from '../layouts/Base.astro';
     manualPlane.position.set(caseW / 2, 0, 0.03);
     frontLidGroup.add(manualPlane);
 
-    // Cubierta acrílica translúcida frontal
+    // Translucent front acrylic cover
     const plasticMat = new THREE.MeshPhongMaterial({
       color: 0xdbeafe,
       transparent: true,
@@ -1600,7 +1600,7 @@ import Base from '../layouts/Base.astro';
     frontAcrylic.position.set(caseW / 2, 0, 0.07);
     frontLidGroup.add(frontAcrylic);
 
-    // Lomo lateral izquierdo + Obi Strip japonés
+    // Left side spine + Japanese Obi strip
     const spineMat = new THREE.MeshBasicMaterial({ map: spineTex });
     const spineMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, caseH, caseD), [
       trayMat,
@@ -1621,7 +1621,7 @@ import Base from '../layouts/Base.astro';
     );
     jewelCaseGroup.add(line);
 
-    // Rotación libre por arrastre con mouse o touch
+    // Free rotation by dragging with mouse or touch
     const onPointerDown = (clientX: number, clientY: number) => {
       isDragging = true;
       prevMouse = { x: clientX, y: clientY };
@@ -1671,7 +1671,7 @@ import Base from '../layouts/Base.astro';
     return a + (b - a) * t;
   }
 
-  // Timeline de 7 paradas. Cada keyframe = pose objetivo de la caja.
+  // Timeline of 7 stops. Each keyframe = target pose of the case.
   // posX: lado opuesto a la tarjeta de copy (para no taparla en desktop).
   type Keyframe = {
     at: number;
@@ -1701,12 +1701,12 @@ import Base from '../layouts/Base.astro';
   ];
 
   const STAGE_NAMES = [
-    '01 / 07 • PORTADA',
-    '02 / 07 • LOMO & MECHAS',
-    '03 / 07 • CONTRAPORTADA',
-    '04 / 07 • ORIGEN',
-    '05 / 07 • CÓMO SE HIZO',
-    '06 / 07 • MÚSICA',
+    '01 / 07 • COVER',
+    '02 / 07 • SPINE & MECHS',
+    '03 / 07 • BACK COVER',
+    '04 / 07 • ORIGIN',
+    '05 / 07 • HOW IT WAS MADE',
+    '06 / 07 • MUSIC',
     '07 / 07 • GAMEPLAY',
   ];
 
@@ -1766,7 +1766,7 @@ import Base from '../layouts/Base.astro';
     const isDesktop = window.innerWidth >= 1024;
     const frames = isDesktop ? desktopFrames : mobileFrames;
 
-    // Segmento [i, i+1] que contiene a progress; lerp de pose entre keyframes.
+    // Segment [i, i+1] containing progress; lerp pose between keyframes.
     let seg = 0;
     for (let i = 0; i < frames.length - 1; i++) {
       if (progress >= frames[i].at && progress <= frames[i + 1].at) { seg = i; break; }
@@ -1786,7 +1786,7 @@ import Base from '../layouts/Base.astro';
     targetPose.discPop = lerp(a.discPop, b.discPop, t);
     targetPose.scale = lerp(a.scale, b.scale, t);
 
-    // Parada activa = keyframe más cercano.
+    // Active stop = closest keyframe.
     let activeStop = 0;
     let bestDist = Infinity;
     for (let i = 0; i < frames.length; i++) {
@@ -1794,7 +1794,7 @@ import Base from '../layouts/Base.astro';
       if (d < bestDist) { bestDist = d; activeStop = i; }
     }
 
-    // Overlays de zona: solo el activo visible.
+    // Zone overlays: only the active one visible.
     for (const el of dom.zones) {
       el.classList.toggle('is-active', Number(el.dataset.stop) === activeStop);
     }
@@ -1806,7 +1806,7 @@ import Base from '../layouts/Base.astro';
 
     const effectiveLid = manualLidOverride !== null ? (manualLidOverride ? -2.15 : 0) : targetPose.lidAngle;
     if (dom.btnLid) {
-      dom.btnLid.textContent = effectiveLid < -0.5 ? 'CERRAR TAPA' : 'ABRIR / CERRAR TAPA';
+      dom.btnLid.textContent = effectiveLid < -0.5 ? 'CLOSE CASE' : 'OPEN / CLOSE CASE';
     }
   }
 
@@ -1830,7 +1830,7 @@ import Base from '../layouts/Base.astro';
     // With reduced motion, snap to targets instead of easing, and skip the idle bob.
     const ease = reduceMotion ? 1 : 0.12;
 
-    // Lee continuamente el progreso del scroll en cada frame
+    // Continuously reads scroll progress on every frame
     updateScrollStory();
 
     currentPose.posX += (targetPose.posX - currentPose.posX) * ease;
@@ -1875,7 +1875,7 @@ import Base from '../layouts/Base.astro';
   }
 
   // =========================================================================
-  // 4. MACHINE SELECT: BLUEPRINTS SVG WIREFRAME DINÁMICOS TIPO VR.TEMJIN
+  // 4. MACHINE SELECT: DYNAMIC SVG WIREFRAME BLUEPRINTS VR.TEMJIN STYLE
   // =========================================================================
   interface Virtualoid {
     code: string;
@@ -1894,9 +1894,9 @@ import Base from '../layouts/Base.astro';
       code: 'MBV-04-MCBO',
       fullName: 'MBV-04-MCBO RELAMPAGO',
       shortName: 'VR.RELAMPAGO',
-      weapons: 'RAYO OCULTO<br/>CORTE V / CORTE H<br/>ESQUIVA + TELEPORTE',
-      stats: 'HP: 160 | VEL: ALTA | POSTURA: BALANCE',
-      sector: 'SECTOR: PUENTE RAFAEL URDANETA',
+      weapons: 'HIDDEN BOLT<br/>V SLASH / H SLASH<br/>DODGE + TELEPORT',
+      stats: 'HP: 160 | SPD: HIGH | STANCE: BALANCE',
+      sector: 'SECTOR: RAFAEL URDANETA BRIDGE',
       primary: '#1D4ED8',
       trim: '#FFD23F',
       svg: `<svg viewBox="0 0 120 120" class="w-full h-full stroke-[#00F0FF] fill-none" stroke-width="2">
@@ -1920,8 +1920,8 @@ import Base from '../layouts/Base.astro';
       code: 'XBV-13-ZULIA',
       fullName: 'XBV-13-ZULIA PALAFITO',
       shortName: 'VR.PALAFITO',
-      weapons: 'ORBE RAYO<br/>TELEPORTE<br/>ESQUIVA ANFIBIA',
-      stats: 'HP: 160 | VEL: MUY ALTA | POSTURA: ÁGIL',
+      weapons: 'BOLT ORB<br/>TELEPORT<br/>AMPHIBIOUS DODGE',
+      stats: 'HP: 160 | SPD: VERY HIGH | STANCE: AGILE',
       sector: 'SECTOR: SANTA ROSA DE AGUA',
       primary: '#16A34A',
       trim: '#00F0FF',
@@ -1941,9 +1941,9 @@ import Base from '../layouts/Base.astro';
       code: 'RVR-01-LAGO',
       fullName: 'RVR-01-LAGO URDANETA',
       shortName: 'VR.URDANETA',
-      weapons: 'CAÑÓN SOLAZO<br/>CORTE H (ÁREA)<br/>ESCUDO + AGARRE',
-      stats: 'HP: 160 | VEL: BAJA | POSTURA: PESADO',
-      sector: 'SECTOR: CANAL DE NAVEGACIÓN',
+      weapons: 'SOLAR CANNON<br/>H SLASH (AREA)<br/>BLOCK + GRAB',
+      stats: 'HP: 160 | SPD: LOW | STANCE: HEAVY',
+      sector: 'SECTOR: NAVIGATION CHANNEL',
       primary: '#DC2626',
       trim: '#E2E8F0',
       svg: `<svg viewBox="0 0 120 120" class="w-full h-full stroke-[#FF2A55] fill-none" stroke-width="2">
@@ -1990,7 +1990,7 @@ import Base from '../layouts/Base.astro';
   }
 
   // =========================================================================
-  // 5. 4 CAPTURAS PIXEL ART PARA LA CONTRAPORTADA AMARILLA
+  // 5. 4 PIXEL ART SHOTS FOR THE YELLOW BACK COVER
   // =========================================================================
   function drawIsometricBoard(ctx: CanvasRenderingContext2D, w: number, h: number, variant: number) {
     ctx.imageSmoothingEnabled = false;
@@ -2012,7 +2012,7 @@ import Base from '../layouts/Base.astro';
       ctx.stroke();
     }
 
-    // Tablero isométrico del Lago
+    // Isometric Lake board
     ctx.fillStyle = '#0B4358';
     ctx.beginPath();
     ctx.moveTo(w / 2, 20);
@@ -2048,7 +2048,7 @@ import Base from '../layouts/Base.astro';
     ctx.fillRect(p2x + 2, p2y - 3, 8, 4);
 
     if (variant === 1) {
-      // Duelo isométrico en el Lago
+      // Isometric duel on the Lake
       ctx.strokeStyle = '#00F0FF';
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
@@ -2057,7 +2057,7 @@ import Base from '../layouts/Base.astro';
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (variant === 2) {
-      // Impacto de relámpago en el Puente
+      // Lightning strike on the Bridge
       ctx.strokeStyle = '#FFD23F';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -2067,7 +2067,7 @@ import Base from '../layouts/Base.astro';
       ctx.lineTo(130, 56);
       ctx.stroke();
     } else if (variant === 3) {
-      // Emboscada en Palafitos
+      // Ambush in Palafitos
       ctx.fillStyle = '#92400E';
       ctx.fillRect(62, 92, 16, 12);
       ctx.fillRect(82, 98, 16, 12);
@@ -2075,7 +2075,7 @@ import Base from '../layouts/Base.astro';
       ctx.fillRect(102, 94, 5, 5);
       ctx.fillRect(116, 88, 5, 5);
     } else if (variant === 4) {
-      // Choque de sables láser
+      // Laser saber clash
       ctx.strokeStyle = '#00F0FF';
       ctx.lineWidth = 3;
       ctx.beginPath();

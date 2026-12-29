@@ -128,7 +128,7 @@ const ST_NORMAL = 0;
 const ST_STAGGERED = 1;
 const ST_KNOCKBACK = 2;
 const ST_DOWN = 3;
-const ST_NAME = ['', 'ATURDIDO', 'RETROCESO', 'DERRIBADO'];
+const ST_NAME = ['', 'STUNNED', 'STAGGERED', 'DOWN'];
 
 // Timing (ms).
 const TURN_MS = 15000;
@@ -148,7 +148,7 @@ const OVER_IDLE_MS = 20000;
 // Catatumbo. Aggressive rivals (odd stages, boss) start closer.
 const SPAWNS = '48k8EW6kijEW84g4EWc1clSN9dfcEWec6dWE';
 
-// 0 water · 1 land · 2 bridge · 3 palafito · 4 Catatumbo · 5 void · 6 verdín · 7 oil
+// 0 water · 1 land · 2 bridge · 3 palafito · 4 Catatumbo · 5 void · 6 verdin · 7 oil
 // Deterministic 24×24 Maracaibo silhouette: gulf, northern neck, broad body and southern tip.
 const LAKE_HALF = [4, 3, 2, 1, 2, 8, 8, 7, 7, 8, 8, 9, 9, 9, 9, 8, 8, 7, 7, 6, 5, 4, 2, 0];
 const LAGO_MAP = Array.from({ length: 24 }, (_, y) => Array.from({ length: 24 }, (_, x) => (M_abs(x - 11) <= LAKE_HALF[y] ? 0 : 1)));
@@ -327,23 +327,23 @@ const consumePressed = (controls, code) => {
 // A plan is { act, dir } or { act, path }.
 
 const ACTIONS = {
-  move: { n: 'MOVER', v: 160, t: Q_TILE, r: 3, i: ['F3 L2 A1', 'LEJOS=LENTO'] },
-  dodge: { n: 'ESQUIVA', v: 215, t: Q_TILE, r: 1, i: ['SALTA1', 'EVITA GOLPE'] },
-  tele: { n: 'TELEPORTE', v: 215, t: Q_TILE, r: 3, i: ['HASTA5', '1 CARGA'] },
-  pivot: { n: 'GIRAR', v: 215, t: S_DIR, i: ['CAMBIA FRENTE', 'RESTA VEL'] },
-  vslash: { n: 'CORTE V', v: 150, t: S_DIR, k: true, i: ['FRENTE3:22 DMG', 'X2 FLANCO'] },
-  hslash: { n: 'CORTE H', v: 150, t: S_DIR, k: true, i: ['AREA3X2:22 DMG', 'X2 FLANCO'] },
-  jab: { n: 'JAB', v: 176, t: S_DIR, k: true, i: ['8DMG + EMPUJE', 'SIN COMBO'] },
-  lunge: { n: 'EMBESTIDA', v: 210, t: S_DIR, k: true, i: ['AVANZA3:18DMG', 'X2 FLANCO'] },
-  block: { n: 'ESCUDO', v: 215, t: S_DIR, i: ['ALCANCE1', '3USOS NO RECARGA'] },
-  vent: { n: 'REPARAR', v: 165, t: Q_NONE, i: ['CURA=ENER/4', 'EMPUJA'] },
-  parry: { n: 'PARRY', v: 215, t: S_DIR, i: ['ALCANCE2', 'FALLA=EXPUESTO'] },
-  grab: { n: 'AGARRE', v: 180, t: S_DIR, i: ['LANZA25+', 'ANTIPARRY'] },
-  burst: { n: 'BURST', v: 210, t: Q_NONE, i: ['ROMPE RETROCESO', 'OVERDRIVE 1CARGA'] },
-  wait: { n: 'PASAR', v: 0, t: Q_NONE, i: ['', ''] },
-  rayo: { n: 'RAYO OCULTO', v: 140, t: Q_TILE, i: ['1CARGA OCULTO', '25DMG ATURDE T+1'] },
-  orbe: { n: 'ORBE RAYO', v: 130, t: Q_NONE, i: ['2CARGAS SIGUE', '20DMG NO EXPIRA'] },
-  charge: { n: 'CANON SOLAZO', v: 120, t: S_DIR, i: ['1CARGA 4/T', 'CARGA2T 30DMG'] },
+  move: { n: 'MOVE', v: 160, t: Q_TILE, r: 3, i: ['RANGE 3', 'LONG=SLOW'] },
+  dodge: { n: 'DODGE', v: 215, t: Q_TILE, r: 1, i: ['JUMP 1', 'EVADE HIT'] },
+  tele: { n: 'TELEPORT', v: 215, t: Q_TILE, r: 3, i: ['RANGE 5', '1 CHG'] },
+  pivot: { n: 'PIVOT', v: 215, t: S_DIR, i: ['CHANGE FACE', '-SPEED'] },
+  vslash: { n: 'V SLASH', v: 150, t: S_DIR, k: true, i: ['FRONT 3:22 DMG', 'X2 FLANK'] },
+  hslash: { n: 'H SLASH', v: 150, t: S_DIR, k: true, i: ['AREA 3X2:22 DMG', 'X2 FLANK'] },
+  jab: { n: 'JAB', v: 176, t: S_DIR, k: true, i: ['8DMG + KNOCK', 'NO COMBO'] },
+  lunge: { n: 'LUNGE', v: 210, t: S_DIR, k: true, i: ['FWD 3:18DMG', 'X2 FLANK'] },
+  block: { n: 'BLOCK', v: 215, t: S_DIR, i: ['RANGE 1', '3 USES NO RECHG'] },
+  vent: { n: 'REPAIR', v: 165, t: Q_NONE, i: ['HEAL=GUTS/4', 'PUSH'] },
+  parry: { n: 'PARRY', v: 215, t: S_DIR, i: ['RANGE 2', 'MISS=OPEN'] },
+  grab: { n: 'GRAB', v: 180, t: S_DIR, i: ['THROW 25+', 'ANTI-PARRY'] },
+  burst: { n: 'BURST', v: 210, t: Q_NONE, i: ['BREAK STAGGER', 'OVERDRIVE 1 CHG'] },
+  wait: { n: 'HOLD', v: 0, t: Q_NONE, i: ['', ''] },
+  rayo: { n: 'HIDDEN BOLT', v: 140, t: Q_TILE, i: ['1 CHG HIDDEN', '25 DMG STUN T+1'] },
+  orbe: { n: 'BOLT ORB', v: 130, t: Q_NONE, i: ['2 CHG FOLLOW', '20 DMG NO EXPIRE'] },
+  charge: { n: 'SOLAR CANNON', v: 120, t: S_DIR, i: ['1 CHG 4/T', 'CHG2T 30 DMG'] },
 };
 const MOVE_ACTS = [S_MOVE, Q_DODGE, S_TELE, 'pivot'];
 const COMBAT_ACTS = [A_VSLASH, A_HSLASH, Q_JAB, A_LUNGE, A_PARRY, S_BLOCK, S_GRAB];
@@ -352,7 +352,7 @@ const STRIKE_ACTS = [A_VSLASH, A_HSLASH, Q_JAB, A_LUNGE];
 const WAIT_PLAN = { a: S_WAIT };
 // Clash picks: parry > thrust > feint > parry; burst beats thrust and feint, loses to parry.
 const CLASH_PICKS = ['thrust', A_PARRY, 'feint', A_BURST];
-const CLASH_NAMES = ['ESTOCADA', 'PARRY', 'FINTA', 'BURST'];
+const CLASH_NAMES = ['THRUST', 'PARRY', 'FEINT', 'BURST'];
 const CLASH_WINS = { parry: ['thrust', A_BURST], thrust: ['feint'], feint: [A_PARRY], burst: ['thrust', 'feint'] };
 
 const newUnit = (x, y, fc, hp, mx) => {
@@ -509,7 +509,7 @@ const resolveStanceRecovery = (u) => {
   if (u.st === ST_DOWN) u.st = ST_STAGGERED;
 };
 
-// Zone event tiles: 4=Catatumbo, 6=verdín, 7=oil.
+// Zone event tiles: 4=Catatumbo, 6=verdin, 7=oil.
 const ZONE_TILES = { '4': Q_CAT, '6': 'verdin', '7': 'oil' };
 const ZONE_COLOR = { cat: 0xffff00, verdin: 0x00ff88, oil: 0xff8800 };
 
@@ -519,7 +519,7 @@ const resolveZone = (s, i, events, rnd = M_random) => {
   const t = tileAt(u.x, u.y);
   const zone = ZONE_TILES[t];
   if (!zone) return;
-  const tag = zone === Q_CAT ? 'RAYO' : zone === 'oil' ? 'CRUDO' : 'VERDIN';
+  const tag = zone === Q_CAT ? 'BOLT' : zone === 'oil' ? 'CRUDE' : 'VERDIN';
   const color = ZONE_COLOR[zone];
   if (zone === Q_CAT && rnd() < ZONE_CHANCE.cat) {
     u.hp = M_max(0, u.hp - ZONE_CAT_DMG);
@@ -966,7 +966,7 @@ const resolveTurn = (state, plans) => {
 };
 
 // Pure flight of a thrown unit (index fw) in `dir`, tile by tile. Palafitos and the bridge stop
-// it and break; Catatumbo strikes, oil explodes (and is consumed), verdín slides it one tile further;
+// it and break; Catatumbo strikes, oil explodes (and is consumed), verdin slides it one tile further;
 // the board edge or the thrower is a hard slam. Returns path, total damage, events and broken tiles.
 const flightOf = (foe, dir, me, fw) => {
   const wp = [];
@@ -994,11 +994,11 @@ const flightOf = (foe, dir, me, fw) => {
     }
     if (k === 4) {
       dmg += ZONE_CAT_DMG;
-      events.push({ t: S_ZONE, w: fw, z: 'RAYO', dm: ZONE_CAT_DMG, color: ZONE_COLOR.cat });
+      events.push({ t: S_ZONE, w: fw, z: 'BOLT', dm: ZONE_CAT_DMG, color: ZONE_COLOR.cat });
     } else if (k === 7) {
       dmg += OIL_DMG;
       breaks.push(t);
-      events.push({ t: S_ZONE, w: fw, z: 'CRUDO!', dm: OIL_DMG, color: ZONE_COLOR.oil }, { t: 'break', w: fw, x: t.x, y: t.y, k });
+      events.push({ t: S_ZONE, w: fw, z: 'CRUDE!', dm: OIL_DMG, color: ZONE_COLOR.oil }, { t: 'break', w: fw, x: t.x, y: t.y, k });
     } else if (k === 6) {
       left++;
       events.push({ t: S_ZONE, w: fw, z: 'VERDIN', push: true, color: ZONE_COLOR.verdin });
@@ -1835,7 +1835,7 @@ for (const [k, v] of Object.entries({ fillStyle: 'fS', lineStyle: 'lS', lineBetw
 
 // Accepts a packed 0xRRGGBB number or an already-formatted CSS string.
 const hex = (n) => (typeof n === 'string' ? n : '#' + n.toString(16).padStart(6, '0'));
-const MENU_TITLES = ['MOVIMIENTO', 'ATAQUE', 'ESPECIAL'];
+const MENU_TITLES = ['MOVE', 'ATTACK', 'SPECIAL'];
 const MENU_COLS = [C_p1, C_cpu, C_bolt];
 
 // Recovery exposes BURST/PASS from any category; normal play has three focused groups.
@@ -2916,14 +2916,14 @@ const lockTurnNet = async (s, token) => {
   try {
     if (net.isHost) {
       // Host: we have (or will get) the guest's plan via RPC; run the turn ourselves.
-      s.wt = 'ESPERANDO RIVAL';
+      s.wt = 'WAITING FOR RIVAL';
       s.wtS = s.time.now;
       const result = await net.runHostTurn();
       segments = result.segments;
       dbg('host resolved', segments.length, 'segments');
     } else {
       // Guest: wait for the host's broadcast.
-      s.wt = 'ESPERANDO HOST';
+      s.wt = 'WAITING FOR HOST';
       s.wtS = s.time.now;
       segments = await net.awaitResult();
       dbg('guest got', segments.length, 'segments');
@@ -3137,16 +3137,16 @@ const playEvents = async (s, events, token) => {
       }));
       ei = end - 1;
     } else if (e.t === 'bump') {
-      floatText(s, u, 'BLOQUEADO', C_white, 12);
+      floatText(s, u, 'BLOCKED', C_white, 12);
       await wait(s, 300);
     } else if (e.t === S_BLOCK) {
-      floatText(s, u, 'ESCUDO!', C_p1, 17);
+      floatText(s, u, 'BLOCK!', C_p1, 17);
       ring(s, u, C_p1, 20, 340);
       s.sfx.parry();
       await wait(s, 300);
     } else if (e.t === Q_VENT) {
       s.dH[e.w] += e.h;
-      floatText(s, u, 'REPARA +' + e.h + ' HP', C_grid, 17);
+      floatText(s, u, 'REPAIR +' + e.h + ' HP', C_grid, 17);
       ring(s, u, C_grid, 26, 480);
       s.sfx.lock();
       await wait(s, 400);
@@ -3175,7 +3175,7 @@ const playEvents = async (s, events, token) => {
         await wait(s, 260);
       }
     } else if (e.t === 'miss') {
-      floatText(s, u, 'FALLO', 0x9aa0b0, 14);
+      floatText(s, u, 'MISS', 0x9aa0b0, 14);
       await wait(s, 350);
     } else if (e.t === Q_HIT) {
       u.f = 1;
@@ -3183,7 +3183,7 @@ const playEvents = async (s, events, token) => {
       const hitAt = toIso(u.gx, u.gy);
       addFx(s, { kd: Q_SHARDS, x: hitAt.x, y: hitAt.y - 30, color: e.w ? C_cpu : C_p1, dur: 380 });
       s.dH[e.w] = M_max(0, s.dH[e.w] - e.dm);
-      const dmgText = 'GOLPE! -' + e.dm + (e.f ? ' FLANCO!' : '') + (e.s ? ' IMPACTO!' : '');
+      const dmgText = 'HIT! -' + e.dm + (e.f ? ' FLANK!' : '') + (e.s ? ' IMPACT!' : '');
       floatText(s, u, dmgText, C_white, 17);
       // Combo bonus: if the target was in a non-normal stance, shout it.
       const targetSt = e.p || ST_NORMAL;
@@ -3200,7 +3200,7 @@ const playEvents = async (s, events, token) => {
       s.sfx.parry();
       await wait(s, HIT_PAUSE_MS);
     } else if (e.t === 'interrupt') {
-      floatText(s, u, ACTIONS[e.a].n + ' PERDIDO', C_bolt, 13, 1300);
+      floatText(s, u, ACTIONS[e.a].n + ' LOST', C_bolt, 13, 1300);
       await wait(s, 450);
     } else if (e.t === S_KNOCK) {
       u.p = S_IDLE;
@@ -3214,31 +3214,31 @@ const playEvents = async (s, events, token) => {
       if (e.dm) {
         s.dH[e.w] = M_max(0, s.dH[e.w] - e.dm);
         u.f = 1;
-        floatText(s, u, (e.k === 2 ? 'PUENTE CAIDO! -' : 'PALAFITO DESTRUIDO! -') + e.dm, C_white, 16, 1300);
+        floatText(s, u, (e.k === 2 ? 'BRIDGE DOWN! -' : 'PALAFITO DESTROYED! -') + e.dm, C_white, 16, 1300);
         shake(240, 0.014);
         s.sfx.clash();
         await wait(s, 500);
       }
     } else if (e.t === 'caught') {
-      floatText(s, u, 'ATRAPADO!', C_bolt, 17);
+      floatText(s, u, 'CAUGHT!', C_bolt, 17);
       s.sfx.hit();
       await wait(s, 400);
     } else if (e.t === Q_THROW) {
-      floatText(s, u, 'LANZA!', unitColor(e.w), 17);
+      floatText(s, u, 'THROW!', unitColor(e.w), 17);
       await wait(s, 200);
     } else if (e.t === 'launch') {
-      floatText(s, u, 'LANZADO!', C_bolt, 17);
+      floatText(s, u, 'THROWN!', C_bolt, 17);
       shake(160, 0.01);
       await wait(s, 250);
     } else if (e.t === 'refresh') {
-      floatText(s, u, 'CARGAS LISTAS', C_bolt, 14, 1300);
+      floatText(s, u, 'CHARGES READY', C_bolt, 14, 1300);
       s.sfx.lock();
       await wait(s, 300);
     } else if (e.t === 'open') {
-      floatText(s, u, 'FALLO! EXPUESTO', C_cpu, 15, 1200);
+      floatText(s, u, 'MISS! OPEN', C_cpu, 15, 1200);
       await wait(s, 350);
     } else if (e.t === 'momentum') {
-      floatText(s, u, 'IMPULSO', C_bolt, 13);
+      floatText(s, u, 'MOMENTUM', C_bolt, 13);
     } else if (e.t === A_BURST) {
       u.st = ST_NORMAL;
       floatText(s, u, 'BURST!', C_bolt, 17);
@@ -3249,7 +3249,7 @@ const playEvents = async (s, events, token) => {
     } else if (e.t === S_STANCE) {
       u.st = e.st;
       const stColors = [C_coast, C_bolt, C_cpu, C_white];
-      const stLabel = ['RECUPERADO', 'ATURDIDO', 'RETROCESO', 'DERRIBADO'][e.st];
+      const stLabel = ['RECOVERED', 'STUNNED', 'STAGGERED', 'DOWN'][e.st];
       addFx(s, { kd: Q_FLASH, color: stColors[e.st] || C_white, dur: 180 });
       if (stLabel) floatText(s, u, stLabel, stColors[e.st] || C_white, 16);
       await wait(s, 250);
@@ -3262,8 +3262,8 @@ const playEvents = async (s, events, token) => {
       s.sfx.clash();
       await wait(s, 350);
     } else if (e.t === S_ZONE) {
-      const zLabel = e.z + (e.dm ? ' -' + e.dm : '') + (e.g ? ' +' + GUTS_BONUS + ' ENERGIA' : '') + (e.push ? ' RESBALA!' : '') + (e.st ? ' ' + ST_NAME[e.st] : '');
-      if (e.z === 'RAYO') {
+      const zLabel = e.z + (e.dm ? ' -' + e.dm : '') + (e.g ? ' +' + GUTS_BONUS + ' GUTS' : '') + (e.push ? ' RESBALA!' : '') + (e.st ? ' ' + ST_NAME[e.st] : '');
+      if (e.z === 'BOLT') {
         const strike = toIso(u.gx, u.gy);
         addFx(s, { kd: 'bolt', pts: makeBoltPoints(strike.x, strike.y - 22), dur: 500 });
         addFx(s, { kd: Q_SHARDS, x: strike.x, y: strike.y - 20, color: C_bolt, dur: 420 });
@@ -3292,10 +3292,10 @@ const playEvents = async (s, events, token) => {
       addFx(s, { kd: Q_FLASH, dur: 180 });
       shake(220, 0.012);
       s.sfx.clash();
-      s.bn = e.t === S_CLASH ? 'CLASH!!' : 'ESPEJO! AMBOS RETROCEDEN';
+      s.bn = e.t === S_CLASH ? 'CLASH!!' : 'MIRROR! BOTH STAGGER';
       await wait(s, CLASH_PAUSE_MS);
     } else if (e.t === 'clashWin') {
-      floatText(s, u, 'GANA EL CLASH', unitColor(e.w), 17);
+      floatText(s, u, 'CLASH WINNER', unitColor(e.w), 17);
       await wait(s, 300);
     }
   }
@@ -3469,7 +3469,7 @@ const drawHud = (s, time) => {
     ui.status[i].setPosition(i ? W - 84 : 84, 57);
     setT(ui.names[i], (BOOT.mode === 'net' ? pilotName(s, i) : i ? 'CPU LV' + s.j : 'P1 MARACAIBO') + ' // HP ' + M_max(0, s.dH[i]));
     const stLabel = ST_NAME[u.st] || '';
-    setT(ui.status[i], [stLabel, u.ch && 'CARGA ' + u.ch, u.o && 'EXPUESTO', u.od && 'OVERDRIVE ' + u.od, u.m && 'IMPULSO', canUse(u, A_BURST) && 'BURST LISTO'].filter(Boolean).join(' // '));
+    setT(ui.status[i], [stLabel, u.ch && 'CHG ' + u.ch, u.o && 'OPEN', u.od && 'OVERDRIVE ' + u.od, u.m && 'MOMENTUM', canUse(u, A_BURST) && 'BURST READY'].filter(Boolean).join(' // '));
   });
 
   // Reserved top-centre action telemetry, clear of both HP panels.
@@ -3482,8 +3482,8 @@ const drawHud = (s, time) => {
     const plan = selPlan(s) || { a: s.sel.a, d: me.fc };
     const available = (canAct(me) || a.t === Q_NONE) && canUse(me, s.sel.a);
     info = available
-      ? [a.n + ' VEL ' + speedOf(me, plan) + (s.sel.a === S_BLOCK ? '  ' + me.bk + '/' + BLOCK_MAX : ''), a.i[0], a.i[1]]
-      : [a.n + ' BLOQUEADO', s.sel.a === A_LUNGE ? 'REQUIERE IMPULSO' : 'SIN CARGA', ''];
+      ? [a.n + ' SPD ' + speedOf(me, plan) + (s.sel.a === S_BLOCK ? '  ' + me.bk + '/' + BLOCK_MAX : ''), a.i[0], a.i[1]]
+      : [a.n + ' BLOCKED', s.sel.a === A_LUNGE ? 'NEEDS MOMENTUM' : 'NO CHARGE', ''];
     drawLabelSlab(g, 244, 9, 312, 56, C_p1, false);
   }
   info.forEach((t, k) => setT(ui.i[k], t));
@@ -3492,37 +3492,37 @@ const drawHud = (s, time) => {
   let ph = '';
   let hint = '';
   if (play && aiming && s.ph === S_CHOOSE) {
-    ph = s.mp.o ? 'ELIGE ACCION' : 'ELIGE MENU';
+    ph = s.mp.o ? 'PICK ACTION' : 'PICK MENU';
     // Disabled special: explain the missing charge instead of a silent tick.
     if (s.mp.o && SPECIAL_ACTS.includes(s.sel.a) && !canUse(me, s.sel.a)) {
-      hint = s.sel.a === Q_VENT ? 'REQUIERE 20 GUTS' : 'SIN CARGAS — USA REPARAR CON GUTS LLENO';
+      hint = s.sel.a === Q_VENT ? 'NEEDS 20 GUTS' : 'NO CHARGES - USE REPAIR WITH FULL GUTS';
     }
   } else if (play && aiming) {
-    ph = 'APUNTA ' + ACTIONS[s.sel.a].n;
-    hint = tch ? 'TOCA: CONFIRMAR   ↩: VOLVER' : 'U: CONFIRMAR   I: VOLVER';
+    ph = 'AIM ' + ACTIONS[s.sel.a].n;
+    hint = tch ? 'TAP: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
   } else if (play && s.ph === S_CHOOSE && !canAct(me)) {
-    ph = me.o ? 'EXPUESTO' : ST_NAME[me.st];
-    hint = 'SIN ACCION';
+    ph = me.o ? 'OPEN' : ST_NAME[me.st];
+    hint = 'NO ACTION';
   } else if (play && s.ph === Q_LOCKED) {
-    ph = 'ORDEN FIJADA';
-    hint = time > s.cRdy ? 'LISTOS' : 'CPU CIFRADA...';
+    ph = 'ORDER LOCKED';
+    hint = time > s.cRdy ? 'READY' : 'CPU ENCRYPTING...';
   } else if (play && s.ph === S_CLASH) {
-    ph = tch ? 'CHOQUE // TOCA: CONFIRMAR' : 'CHOQUE // U: CONFIRMAR';
-    hint = 'PARRY>EST>FINTA>PARRY  BURST>EST/FINTA';
+    ph = tch ? 'CLASH // TAP: CONFIRM' : 'CLASH // U: CONFIRM';
+    hint = 'PARRY>THRUST>FEINT>PARRY  BURST>THRUST/FEINT';
   } else if (play && s.ph === Q_THROW) {
-    ph = 'ATRAPADO // LANZA';
-    hint = tch ? 'TOCA: LANZAR' : 'U: LANZAR';
+    ph = 'CAUGHT // THROW';
+    hint = tch ? 'TAP: THROW' : 'U: THROW';
   } else if (s.ph === Q_RESOLVE) ph = s.bn;
   if (play && !s.tl && s.wa) {
-    ph = 'SIGUES AHI?';
-    hint = tch ? 'TOCA' : 'PULSA';
+    ph = 'STAY HERE?';
+    hint = tch ? 'TAP' : 'PRESS';
   } else if (play && aiming) {
     const a = s.sel.a;
     hint = s.ph === S_CHOOSE
-      ? s.mp.o ? (tch ? 'TOCA: ELEGIR   ↩: VOLVER' : 'U: ELEGIR   I: VOLVER') : (tch ? 'TOCA: VER OPCIONES' : 'U: VER OPCIONES')
-      : STRIKE_ACTS.includes(a) ? 'ROJO = ALCANCE'
-      : a === A_PARRY ? 'PARRY: FRENTE'
-      : a === S_GRAB ? 'ESCENARIO = ARMA' : hint;
+      ? s.mp.o ? (tch ? 'TAP: PICK   ↩: BACK' : 'U: PICK   I: BACK') : (tch ? 'TAP: VIEW OPTIONS' : 'U: VIEW OPTIONS')
+      : STRIKE_ACTS.includes(a) ? 'RED = RANGE'
+      : a === A_PARRY ? 'PARRY: FRONT'
+      : a === S_GRAB ? 'SCENE = WEAPON' : hint;
   }
   setT(ui.ph, play ? ph : '');
   setT(ui.hint, hint);
@@ -3646,20 +3646,20 @@ const drawHud = (s, time) => {
     crtGrid(g, C_grid);
     g.fS(C_grid, 1);
     g.fR(255, 45, 290, 19);
-    card = (tch ? 'TOCA: ELEGIR Y ACEPTAR' : 'WASD: MOVER Y ELEGIR\nU: ACEPTAR') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
+    card = (tch ? 'TAP: PICK AND CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
     big = 'CATATUMBO';
     big2 = 'PROTOCOL';
     tint(ui.big, C_gold);
     ui.big.setY(122).setScale(1);
     ui.big2.setPosition(W / 2, 184);
-    press = blinkOn ? (tch ? 'TOCA LA PANTALLA' : 'PULSA START') : '';
+    press = blinkOn ? (tch ? 'TAP THE SCREEN' : 'PRESS START') : '';
   } else if (!play && s.stg === 1) {
     // Mode select: the demo is frozen behind a full CRT plate.
     g.fS(0x01060a, 0.96);
     g.fR(0, 0, W, H);
     crtGrid(g, C_p1);
-    big = 'MODO';
-    big2 = 'DE JUEGO';
+    big = 'GAME';
+    big2 = 'MODE';
     tint(ui.big, C_p1);
     ui.big.setY(104).setScale(0.9);
     ui.big2.setPosition(W / 2, 168);
@@ -3681,10 +3681,10 @@ const drawHud = (s, time) => {
       tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
       ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = tch ? 'TOCA: ACEPTAR   ↩: VOLVER' : (BOOT.netEnabled ? 'A/D: MODO' : '') + '   U: ACEPTAR   I: VOLVER';
+    card = tch ? 'TAP: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
     ui.card.setY(478);
     if (s.netNo > time) {
-      card = 'ONLINE NO DISPONIBLE';
+      card = 'ONLINE UNAVAILABLE';
       ui.card.setY(478);
       tint(ui.card, C_cpu);
     } else tint(ui.card, C_grid);
@@ -3702,7 +3702,7 @@ const drawHud = (s, time) => {
     crtGrid(g, net.seat ? C_cpu : C_p1);
     g.fS(0x12030a, 0.55);
     g.fR(W / 2, 0, W / 2, H);
-    big = 'SALA';
+    big = 'ROOM';
     big2 = 'VS';
     tint(ui.big, C_gold);
     ui.big.setY(64).setScale(0.72);
@@ -3742,18 +3742,18 @@ const drawHud = (s, time) => {
       ui.sel[k].setPosition(cx, 386);
       // Pilot tag on a slab, M.S.B.S. header style: live usernames.
       drawLabelSlab(g, cx - 86, 137, 172, 20, col, k === my);
-      setT(ui.roC[k], (k === my ? net.nameOf(k) + ' (TU)' : net.nameOf(k)).slice(0, 14));
+      setT(ui.roC[k], (k === my ? net.nameOf(k) + ' (YOU)' : net.nameOf(k)).slice(0, 14));
       tint(ui.roC[k], '#ffffff');
       ui.roC[k].setPosition(cx, 147);
     });
     // Room code, big and gold: the share moment of the lobby.
-    press = 'SALA ' + (net.roomCode || '----');
+    press = 'ROOM ' + (net.roomCode || '----');
     ui.press.setPosition(W / 2, 448);
     const both = s.mj[0] >= 0 && s.mj[1] >= 0;
     const oppJoined = l && l['seat-' + (1 - my)] && l['seat-' + (1 - my)].joined;
-    if (both) card = 'PREPARANDO COMBATE...';
-    else if (!oppJoined) card = blinkOn ? 'COMPARTE EL LINK PARA INVITAR' : '';
-    else card = tch ? 'TOCA: ELEGIR Y LISTO   ≡: NOMBRE   ↩: SALIR' : 'A/D: MAQUINA   U: LISTO   O: NOMBRE   I: SALIR';
+    if (both) card = 'PREPARING BATTLE...';
+    else if (!oppJoined) card = blinkOn ? 'SHARE THE LINK TO INVITE' : '';
+    else card = tch ? 'TAP: PICK AND READY   ≡: NAME   ↩: EXIT' : 'A/D: MACHINE   U: READY   O: NAME   I: EXIT';
     ui.card.setY(505);
     tint(ui.card, both ? C_gold : C_grid);
     tint(ui.press, C_gold);
@@ -3803,7 +3803,7 @@ const drawHud = (s, time) => {
     s.gWire2.setPosition(rx - c.x * 1.7, 380 - c.y * 1.7);
     drawMecha(s.gWire2, 0, 0, DIR_KEYS[M_floor(time / 450) % 4], C_cpu, 1, 0, 0, S_IDLE, 0, 1, rivalPal);
     // Online there is no stage ladder, so the "Nth mission" line is meaningless there.
-    big = online ? 'RIVAL EN LINEA' : 'PROXIMO RIVAL';
+    big = online ? 'RIVAL ONLINE' : 'NEXT RIVAL';
     big2 = online ? 'VS' : '';
     tint(ui.big, C_gold);
     ui.big.setY(52).setScale(0.72);
@@ -3812,7 +3812,7 @@ const drawHud = (s, time) => {
     setT(ui.sel[1], rivalName);
     tint(ui.sel[1], hex(rivalPal[1]));
     ui.sel[1].setPosition(rx, 425);
-    ne = online ? ['', ''] : ['', n > 5 ? 'MISION FINAL' : n + 'A MISION'];
+    ne = online ? ['', ''] : ['', n > 5 ? 'FINAL MISSION' : n + 'TH MISSION'];
     ui.ne[0].setPosition(W / 2, 470);
     tint(ui.ne[0], C_grid);
     ui.ne[1].setPosition(W / 2, 505);
@@ -3822,13 +3822,13 @@ const drawHud = (s, time) => {
     const o = s.q.v;
     const win = o === 'p1' ? 0 : o === 'cpu' ? 1 : -1;
     const won = win === (BOOT.mode === 'net' ? BOOT.myIndex : 0);
-    title = win < 0 ? 'EMPATE' : !won ? 'DERROTA' : BOOT.mode === 'net' ? 'VICTORIA' : s.j > 5 ? 'PROTOCOLO LISTO' : 'ETAPA ' + s.j + ' SUPERADA';
+    title = win < 0 ? 'DRAW' : !won ? 'DEFEAT' : BOOT.mode === 'net' ? 'VICTORIA' : s.j > 5 ? 'PROTOCOL COMPLETE' : 'STAGE ' + s.j + ' CLEARED';
     titleColor = win < 0 ? C_bolt : won ? C_p1 : C_cpu;
-    sub = 'PUNTOS ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'SIGUIENTE' : tch ? 'TOCA PARA SEGUIR' : 'PULSA START') : ' ');
+    sub = 'SCORE ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'NEXT' : tch ? 'TAP TO CONTINUE' : 'PRESS START') : ' ');
   } else if (s.ph === 'name') {
-    title = 'NUEVO RECORD';
+    title = 'NEW RECORD';
     titleColor = C_bolt;
-    sub = 'PUNTOS ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\n' + (tch ? 'TOCA: SIGUE' : 'W/S: LETRA  U: SIGUE');
+    sub = 'SCORE ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\n' + (tch ? 'TAP: NEXT' : 'W/S: LETTER  U: NEXT');
   }
   if (title) {
     drawLabelSlab(g, W / 2 - 222, 112, 444, 52, titleColor, true);
@@ -3850,7 +3850,7 @@ const drawHud = (s, time) => {
   // Delay the wait banner so a turn that resolves in under 250 ms never flashes it.
   setT(ui.wait, play && s.wt && s.time.now - s.wtS > 250 ? s.wt : '');
   // Quit prompt overlays the wait banner slot when armed.
-  if (s.qu) setT(ui.wait, tch ? 'SALIR AL MENU?  TOCA = SI   ↩ = NO' : 'SALIR AL MENU?  U = SI   I = NO');
+  if (s.qu) setT(ui.wait, tch ? 'QUIT TO MENU?  TAP = YES   ↩ = NO' : 'QUIT TO MENU?  U = YES   I = NO');
 };
 
 // Boot last: every helper above is initialised before Phaser can call create().

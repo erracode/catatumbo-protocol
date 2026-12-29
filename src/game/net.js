@@ -191,7 +191,7 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     // Set our display name (1-12 chars, sanitized) and re-publish the lobby slot.
     setName(raw) {
       const v = String(raw || '').toUpperCase().replace(/[^A-Z0-9 _.-]/g, '').slice(0, 12);
-      api.myName = v || 'PILOTO';
+      api.myName = v || 'PILOT';
       try {
         myPlayer().setState('profile', { name: api.myName });
       } catch (e) {}
@@ -207,7 +207,7 @@ export async function createNetSession({ gameId, roomCode } = {}) {
     nameOf(idx) {
       const slot = (getState(STATE_LOBBY) || {})['seat-' + idx];
       if (slot && slot.name) return slot.name;
-      return ['P1', 'P2'][idx] || 'PILOTO';
+      return ['P1', 'P2'][idx] || 'PILOT';
     },
 
     // Host: bump the shared start signal once both seats confirmed.

@@ -16,10 +16,10 @@ import Base from '../layouts/Base.astro';
     <div id="game-root">
       <div id="touch-pad" class="touch-pad" role="group" aria-label="Game controls">
         <button type="button" id="touch-back" class="fs-btn touch-btn" aria-label="Back" title="Back">
-          ATRÁS
+          BACK
         </button>
         <button type="button" id="touch-menu" class="fs-btn touch-btn" aria-label="Menu" title="Menu">
-          MENÚ
+          MENU
         </button>
       </div>
       <button
@@ -35,12 +35,12 @@ import Base from '../layouts/Base.astro';
     </div>
     <div id="net-status" class="net-status" role="status" aria-live="polite" hidden>
       <span id="net-status-text" class="mono-font"></span>
-      <button type="button" id="net-copy" class="net-copy pixel-font" hidden>COPIAR LINK</button>
+      <button type="button" id="net-copy" class="net-copy pixel-font" hidden>COPY LINK</button>
     </div>
     <div id="room-banner" class="room-banner" hidden>
-      <span class="room-banner__tag pixel-font">SALA</span>
+      <span class="room-banner__tag pixel-font">ROOM</span>
       <span id="room-code" class="room-banner__code mono-font"></span>
-      <button type="button" id="room-copy" class="net-copy pixel-font">COPIAR LINK</button>
+      <button type="button" id="room-copy" class="net-copy pixel-font">COPY LINK</button>
     </div>
     <div id="name-editor" class="name-editor" hidden>
       <div class="name-editor__panel">
@@ -49,13 +49,13 @@ import Base from '../layouts/Base.astro';
           id="name-input"
           class="name-editor__input mono-font"
           maxlength="12"
-          placeholder="PILOTO"
+          placeholder="PILOT"
           autocomplete="off"
           spellcheck="false"
-          aria-label="Tu callsign"
+          aria-label="Your callsign"
         />
         <div class="name-editor__actions">
-          <button type="button" id="name-save" class="fs-btn pixel-font">GUARDAR</button>
+          <button type="button" id="name-save" class="fs-btn pixel-font">SAVE</button>
         </div>
       </div>
     </div>
@@ -540,12 +540,12 @@ import Base from '../layouts/Base.astro';
     if (!inviteUrl) return;
     try {
       await navigator.clipboard.writeText(inviteUrl);
-      copyBtn.textContent = 'COPIADO';
+      copyBtn.textContent = 'COPIED';
       setTimeout(() => {
-        copyBtn.textContent = 'COPIAR LINK';
+        copyBtn.textContent = 'COPY LINK';
       }, 1400);
     } catch {
-      setStatus(`SALA — ${inviteUrl}`);
+      setStatus(`ROOM - ${inviteUrl}`);
     }
   });
 
@@ -687,9 +687,9 @@ import Base from '../layouts/Base.astro';
     roomCopy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(inviteUrl);
-        roomCopy.textContent = '¡COPIADO!';
+        roomCopy.textContent = 'COPIED!';
         setTimeout(() => {
-          roomCopy.textContent = 'COPIAR LINK';
+          roomCopy.textContent = 'COPY LINK';
         }, 1600);
       } catch {
         if (codeEl) codeEl.textContent = inviteUrl;
@@ -701,7 +701,7 @@ import Base from '../layouts/Base.astro';
     // A net-disabled build never opens a socket, even if something asked for net.
     if (target === 'net' && !netEnabled) target = 'cpu';
     if (target === 'net') {
-      setStatus('CONECTANDO A LA SALA…');
+      setStatus('CONNECTING TO ROOM.');
       try {
         const { createNetSession } = await import('../game/net.js');
         const net = await withTimeout(createNetSession({}), 15000);
@@ -719,7 +719,7 @@ import Base from '../layouts/Base.astro';
         mount({ mode: 'net', net, myIndex: net.seat, onMode: requestMode, onNameEdit: openNameEditor, onQuit: quitToCpu, debug: debugMode });
       } catch (err: any) {
         console.error(err);
-        setStatus('MULTIJUGADOR NO DISPONIBLE — MODO CPU');
+        setStatus('MULTIPLAYER UNAVAILABLE - CPU MODE');
         setTimeout(() => setStatus(''), 2600);
         mount({ mode: 'cpu', onMode: requestMode, debug: debugMode, netEnabled });
       }
