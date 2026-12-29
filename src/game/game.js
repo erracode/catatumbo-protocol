@@ -260,8 +260,16 @@ const createControls = (scene) => {
   };
   const onMarkPadKey = (event) => markPad(event);
   const onUnmarkPadKey = (event) => unmarkPad(event);
-  const onPadConnect = () => { scene.padOn = true; };
-  const onPadDisconnect = () => { scene.padOn = false; };
+  const onPadConnect = (event) => {
+    padEvt = true;
+    scene.padOn = true;
+    scene.padName = (event && event.gamepad && event.gamepad.id) || '';
+  };
+  const onPadDisconnect = () => {
+    padEvt = false;
+    scene.padOn = false;
+    scene.padName = '';
+  };
   window.addEventListener('keydown', onMarkPadKey, true);
   window.addEventListener('keyup', onUnmarkPadKey, true);
   // Track pad presence for the on-screen legend and the pad-aware HUD hints.
@@ -306,13 +314,20 @@ const createControls = (scene) => {
   ];
   const padDown = Object.create(null);
   const PAD_DEAD = 0.35; // ignore stick noise around the neutral zone
+  // Set by gamepadconnected, cleared by gamepaddisconnected. Kept separately from
+  // scene.padOn so pollGamepad can OR it into the scene state (see below). Declared
+  // up here because onPadConnect/onPadDisconnect are hoisted handlers defined above.
+  let padEvt = false;
 
   // Poll the first connected pad once per frame (called from handleInput). A pressed
   // axis or button becomes the code's held state; the edge fires once per press.
   const pollGamepad = () => {
     const list = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = list && list.find((p) => p && p.connected);
-    scene.padOn = !!pad;
+    // A synthetic connect event (tests, some browser wrappers) leaves the Gamepad API
+    // empty, so the poller would wipe scene.padOn on the very next frame. Keep the
+    // event-set flag until a real disconnect clears it: pad presence ORs both sources.
+    scene.padOn = !!pad || !!padEvt;
     if (!pad) return;
     const ax = pad.axes || [];
     const btn = pad.buttons || [];
@@ -340,6 +355,7 @@ const createControls = (scene) => {
       if (down && !padDown[code]) {
         if (!controls.h[code]) controls.p[code] = true, controls.n++;
         controls.h[code] = true;
+        scene.padSeen = scene.time.now; // any press refreshes the legend badge pulse
       } else if (down && controls.h[code]) {
         // Hold: nothing to do, the edge already fired.
       } else if (!down && padDown[code]) {
@@ -375,6 +391,7 @@ const createControls = (scene) => {
     if (!padHeld.P1_1 && !controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
     padHeld.P1_1 = true;
     syncHeld('P1_1');
+    scene.padSeen = scene.time.now; // a finger tap counts as pad activity for the badge
   };
   const onTouchUp = (pointer) => {
     if (!pointer.wasTouch) return;
@@ -1551,15 +1568,16 @@ const MECH_PALS = [[0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e], [0x1d3a3a
 
 // Machine roster: the palette IS the machine. Every entry keeps MECH_PALS' five slots
 // ([dark, accent, cream, glow, hot]) and carries an arcade code plus a callsign.
-// Callsigns are the lake cities: entry 0 is the pilot's home machine (MARACAIBO); the
-// rest are the arcade rivals in stage order and the online lobby picks.
+// Callsigns are protocol-style designations: the home unit plus the five rivals, in
+// arcade stage order and as the online lobby picks. The prefix names the program
+// (PROTOCOL // MARACAIBO) so a callsign reads like a serial, not a city.
 const MECHS = [
-  { c: 'MB-01', n: 'MARACAIBO', p: [0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e] },
-  { c: 'MB-02', n: 'SAN FRANCISCO', p: [0x2a1a18, 0xd8232f, 0xe6dcc0, 0xffd23c, 0xff8a1e] },
-  { c: 'MB-03', n: 'CIUDAD OJEDA', p: [0x13241a, 0x23a04a, 0xe6dcc0, 0x2bff7a, 0xffd23c] },
-  { c: 'MB-04', n: 'SANTA RITA', p: [0x1a1a24, 0x5a6270, 0xe6dcc0, 0x35e9f2, 0xff8a1e] },
-  { c: 'MB-05', n: 'MENE GRANDE', p: [0x241320, 0xd02f9a, 0xe6dcc0, 0xffd23c, 0x35e9f2] },
-  { c: 'MB-06', n: 'CATATUMBO', p: [0x141a2e, 0x7a2fd0, 0xe6dcc0, 0x4ff3ff, 0xffd23c] },
+  { c: 'MB-01', n: 'PROTOCOL-01', p: [0x1d3a42, 0x3046d0, 0xe6dcc0, 0x4ff3ff, 0xff8a1e] },
+  { c: 'MB-02', n: 'PROTOCOL-02', p: [0x2a1a18, 0xd8232f, 0xe6dcc0, 0xffd23c, 0xff8a1e] },
+  { c: 'MB-03', n: 'PROTOCOL-03', p: [0x13241a, 0x23a04a, 0xe6dcc0, 0x2bff7a, 0xffd23c] },
+  { c: 'MB-04', n: 'PROTOCOL-04', p: [0x1a1a24, 0x5a6270, 0xe6dcc0, 0x35e9f2, 0xff8a1e] },
+  { c: 'MB-05', n: 'PROTOCOL-05', p: [0x241320, 0xd02f9a, 0xe6dcc0, 0xffd23c, 0x35e9f2] },
+  { c: 'MB-06', n: 'PROTOCOL-06', p: [0x141a2e, 0x7a2fd0, 0xe6dcc0, 0x4ff3ff, 0xffd23c] },
 ];
 
 const mechTone = (c, k, flash) => {
@@ -1694,6 +1712,22 @@ const unitColor = (i) => (i ? C_cpu : C_p1);
 
 // HUD callsign: online seats are P1/P2, the CPU gauntlet shows the chosen machine.
 const pilotName = (s, i) => (BOOT.mode === 'net' ? ['P1', 'P2'][i] : i === 0 ? MECHS[0].n : 'CPU');
+
+// Arcade-style machine label for the HUD name panels: code + protocol callsign
+// (e.g. "MB-01 PROTOCOL-01"). Online reads each seat's locked pick from the lobby
+// snapshot, falling back to the start-handshake mj snapshot; arcade seat 0 is always
+// the home machine and seat 1 climbs the roster with the stage.
+const mechLabel = (s, i) => {
+  let idx;
+  if (BOOT.mode === 'net') {
+    idx = s.mj && s.mj[i] >= 0 ? s.mj[i] : lobbyMechOf(BOOT.net, i);
+    if (idx < 0) idx = 0;
+  } else {
+    idx = i === 0 ? 0 : s.j % MECHS.length;
+  }
+  const m = MECHS[idx] || MECHS[0];
+  return m.c + ' ' + m.n;
+};
 
 // Lobby palette for a seat: the machine that seat locked, falling back to defaults.
 // Machine index a seat locked in the lobby (-1 when unknown).
@@ -2060,6 +2094,8 @@ function create() {
   // pointer): switches hover hit boxes to finger-sized and the on-screen copy to touch.
   this.touch = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   this.padOn = false; // true while a gamepad is connected (set by pollGamepad / pad events)
+  this.padName = ''; // last connected pad id, shown in the legend badge
+  this.padSeen = 0; // timestamp of the last pad press, for the badge pulse
   this.lbOff = null; // lobby subscription cancel fn
   this.wt = ''; // net wait banner text
   this.wtS = 0;
@@ -2095,7 +2131,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, pad: !!scene.padOn, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, pad: !!scene.padOn, padName: scene.padName || '', padSeen: scene.padSeen || 0, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -3453,7 +3489,7 @@ const drawWorld = (s, time, delta) => {
     const off = near ? M_sign(v.gx + v.gy - n.gx - n.gy || i * 2 - 1) * 22 : 0;
     drawMiniBar(gu, p.x + off, p.y + 12, s.dH[i] / s.q.us[i].mx, unitColor(i));
     s.ui.tags[i].setPosition(p.x + off, p.y + 25);
-    const stName = pilotName(s, i) + (v.st ? '  ' + ST_NAME[v.st] : '') + (s.q.us[i].o ? '  EXPUESTO' : '');
+    const stName = pilotName(s, i) + (v.st ? '  ' + ST_NAME[v.st] : '') + (s.q.us[i].o ? '  OPEN' : '');
     setT(s.ui.tags[i], stName);
   }
 
@@ -3527,7 +3563,7 @@ const drawHud = (s, time) => {
     g.fR(i ? gx + 60 - gw : gx, 53, gw, 5);
     ui.names[i].setPosition(i ? W - 28 : 28, 21);
     ui.status[i].setPosition(i ? W - 84 : 84, 57);
-    setT(ui.names[i], (BOOT.mode === 'net' ? pilotName(s, i) : i ? 'CPU LV' + s.j : 'P1 MARACAIBO') + ' // HP ' + M_max(0, s.dH[i]));
+    setT(ui.names[i], (BOOT.mode === 'net' ? pilotName(s, i) + ' // ' + mechLabel(s, i) : mechLabel(s, i) + (i ? ' // LV ' + s.j : '')) + ' // HP ' + M_max(0, s.dH[i]));
     const stLabel = ST_NAME[u.st] || '';
     setT(ui.status[i], [stLabel, u.ch && 'CHG ' + u.ch, u.o && 'OPEN', u.od && 'OVERDRIVE ' + u.od, u.m && 'MOMENTUM', canUse(u, A_BURST) && 'BURST READY'].filter(Boolean).join(' // '));
   });
@@ -3797,7 +3833,7 @@ const drawHud = (s, time) => {
         gw.setPosition(cx - c.x * 1.7, 320 - c.y * 1.7);
         drawMecha(gw, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], col, 0.35, 0, 0, S_IDLE, 0, 1, MECHS[s.mi].p);
       }
-      setT(ui.sel[k], mech >= 0 ? MECHS[mech].n : joined ? MECHS[s.mi].n + '  ‹ ›' : 'WAITING...');
+      setT(ui.sel[k], mech >= 0 ? MECHS[mech].c + ' ' + MECHS[mech].n : joined ? MECHS[s.mi].c + ' ' + MECHS[s.mi].n + '  ‹ ›' : 'WAITING...');
       tint(ui.sel[k], mech >= 0 ? hex(MECHS[mech].p[1]) : '#c8ccd8');
       ui.sel[k].setPosition(cx, 386);
       // Pilot tag on a slab, M.S.B.S. header style: live usernames.
@@ -3840,10 +3876,10 @@ const drawHud = (s, time) => {
     const rivalPal = MECH_PALS[1 - meIdx()];
     const nameOfPal = (p) => {
       const hit = MECHS.find((m) => m.p[1] === p[1]);
-      return hit ? hit.n : '';
+      return hit ? hit.c + ' ' + hit.n : '';
     };
-    const myName = nameOfPal(myPal) || MECHS[0].n;
-    const rivalName = nameOfPal(rivalPal) || MECHS[s.j % MECHS.length].n;
+    const myName = nameOfPal(myPal) || MECHS[0].c + ' ' + MECHS[0].n;
+    const rivalName = nameOfPal(rivalPal) || MECHS[s.j % MECHS.length].c + ' ' + MECHS[s.j % MECHS.length].n;
     // The arcade briefing is the rival's dossier: every machine is a recolour of the
     // same chassis, so a "your machine" side was noise. Online both seats are humans
     // and the VS split stays.
@@ -3903,7 +3939,7 @@ const drawHud = (s, time) => {
   setT(ui.sub, title ? sub : '');
   setT(ui.big, big);
   setT(ui.big2, big2);
-  setT(ui.vs[0], !play && s.stg === 0 ? 'ERRACODE  //  LAKE MARACAIBO' : '');
+  setT(ui.vs[0], !play && s.stg === 0 ? 'PROTOCOL // ERRACODE // LAKE MARACAIBO' : '');
   ne.forEach((t, k) => setT(ui.ne[k], t));
   setT(ui.card, card);
   setT(ui.press, press);

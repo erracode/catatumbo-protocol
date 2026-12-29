@@ -2,9 +2,9 @@
 //   1. A tap on the canvas injects the confirm press (P1_1) on the same pipeline as keys.
 //   2. A tap resolves the hover position BEFORE confirming: tapping the 1P row starts the
 //      fight, tapping a radial category opens its column.
-//   3. The in-game BACK button (P1_2 via Escape) and MENU button (P1_3 via O) live inside
-//      #game-root, are visible on coarse pointers and drive the game without leaking into
-//      the mouse layer.
+//   3. The on-screen pad (d-pad + OK/BACK/MENU/J K L/START) lives inside #game-root, is
+//      visible on coarse pointers and small viewports, and drives the game without
+//      leaking into the mouse layer.
 //   4. Tapping the dial centre confirms the hovered action into the aim phase.
 // Run: node tools/e2e-touch.cjs
 const { chromium } = require('playwright');
@@ -99,7 +99,7 @@ const check = (name, cond, extra) => {
   check('the input legend lives inside #game-root', !!legend && legend.inRoot);
   check('the input legend is visible', !!legend && legend.visible, legend);
   check('the input legend does not block taps', !!legend && legend.pe === 'none', legend && legend.pe);
-  check('the input legend lists the cabinet keys', !!legend && legend.keys.includes('WASD') && legend.keys.includes('ENTER'), legend && legend.keys);
+  check('the input legend lists the cabinet keys', !!legend && legend.keys.includes('MOVE') && legend.keys.includes('OK'), legend && legend.keys);
 
   // ---- 2c. Pad badge: hidden by default, lights up when a gamepad connects ----
   const badgeBefore = await page.evaluate(() => {
@@ -152,7 +152,7 @@ const check = (name, cond, extra) => {
   check('tapping a category plate opens its column', !!opened, opened && opened.mp);
 
   // ---- 6. BACK button (P1_2 via Escape): closes the column ----
-  await page.locator('#touch-back').tap();
+  await page.locator('#touch-2').tap();
   const closed = await waitFor(async () => {
     const st = await info();
     return st && st.mp.o === 0 ? st : null;
@@ -160,13 +160,13 @@ const check = (name, cond, extra) => {
   check('the BACK button closes the column', !!closed, closed && closed.mp);
 
   // ---- 7. MENU (P1_3 via O) arms the quit prompt; BACK cancels it ----
-  await page.locator('#touch-menu').tap();
+  await page.locator('#touch-3').tap();
   const armed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 1 ? st : null;
   });
   check('the MENU button arms the quit prompt', !!armed, armed && { qu: armed.qu });
-  await page.locator('#touch-back').tap();
+  await page.locator('#touch-2').tap();
   const disarmed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 0 ? st : null;

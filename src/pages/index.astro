@@ -66,30 +66,30 @@ import Base from '../layouts/Base.astro';
             <div><dt>PLATFORM</dt><dd>Browser · Phaser 3.87</dd></div>
             <div><dt>FORMAT</dt><dd>1 file · 0 assets · 100% procedural</dd></div>
           </dl>
-          <div class="zone-mech-detail">
-            <div id="mech-blueprint-svg" class="zone-blueprint" aria-hidden="true"></div>
-            <div class="zone-mech-meta">
-              <div id="bp-code" class="mono-font text-[11px] text-[#FFD23F] font-bold">MBV-04-MCBO</div>
-              <div id="bp-name" class="display-font text-lg font-bold italic text-[#00F0FF] leading-none">VR.RELAMPAGO</div>
-              <div id="bp-weapons" class="mono-font text-[11px] text-[#FFD23F] font-bold leading-snug">HIDDEN BOLT · V/H SLASH</div>
-              <div id="bp-stats" class="mono-font text-[10px] text-slate-300">HP: 160 | SPD: HIGH | STANCE: BALANCE</div>
-              <div id="bp-sector" class="pixel-font text-[10px] text-[#00F0FF]">SECTOR: RAFAEL URDANETA BRIDGE</div>
+            <div class="zone-mech-detail">
+              <div id="mech-blueprint-svg" class="zone-blueprint" aria-hidden="true"></div>
+              <div class="zone-mech-meta">
+                <div id="bp-code" class="mono-font text-[11px] text-[#FFD23F] font-bold">MB-01</div>
+                <div id="bp-name" class="display-font text-lg font-bold italic text-[#00F0FF] leading-none">PROTOCOL-01</div>
+                <div id="bp-weapons" class="mono-font text-[11px] text-[#FFD23F] font-bold leading-snug">HIDDEN BOLT · V/H SLASH</div>
+                <div id="bp-stats" class="mono-font text-[10px] text-slate-300">HP: 160 | SPD: HIGH | STANCE: BALANCE</div>
+                <div id="bp-sector" class="pixel-font text-[10px] text-[#00F0FF]">SECTOR: RAFAEL URDANETA BRIDGE</div>
+              </div>
             </div>
-          </div>
-          <div class="zone-mechs">
-            <div id="mech-card-0" class="mech-card active" role="img" aria-label="VR.RELAMPAGO mech: balanced, bolt">
-              <span class="mono-font text-[11px] text-[#00F0FF] font-bold">VR.RELAMPAGO</span>
-              <span class="mono-font text-[10px] text-slate-400">Balanced · Bolt</span>
+            <div class="zone-mechs">
+              <div id="mech-card-0" class="mech-card active" role="img" aria-label="PROTOCOL-01 mech: balanced, bolt">
+                <span class="mono-font text-[11px] text-[#00F0FF] font-bold">PROTOCOL-01</span>
+                <span class="mono-font text-[10px] text-slate-400">Balanced · Bolt</span>
+              </div>
+              <div id="mech-card-1" class="mech-card" role="img" aria-label="PROTOCOL-02 mech: amphibious, evasion">
+                <span class="mono-font text-[11px] text-[#10F57A] font-bold">PROTOCOL-02</span>
+                <span class="mono-font text-[10px] text-slate-400">Amphibious · Evasion</span>
+              </div>
+              <div id="mech-card-2" class="mech-card" role="img" aria-label="PROTOCOL-03 mech: heavy, cannon">
+                <span class="mono-font text-[11px] text-[#FF2A55] font-bold">PROTOCOL-03</span>
+                <span class="mono-font text-[10px] text-slate-400">Heavy · Cannon</span>
+              </div>
             </div>
-            <div id="mech-card-1" class="mech-card" role="img" aria-label="VR.PALAFITO mech: amphibious, evasion">
-              <span class="mono-font text-[11px] text-[#10F57A] font-bold">VR.PALAFITO</span>
-              <span class="mono-font text-[10px] text-slate-400">Amphibious · Evasion</span>
-            </div>
-            <div id="mech-card-2" class="mech-card" role="img" aria-label="VR.URDANETA mech: heavy, cannon">
-              <span class="mono-font text-[11px] text-[#FF2A55] font-bold">VR.URDANETA</span>
-              <span class="mono-font text-[10px] text-slate-400">Heavy · Cannon</span>
-            </div>
-          </div>
         </div>
       </article>
 
@@ -104,7 +104,7 @@ import Base from '../layouts/Base.astro';
             TACTICAL ARMAGEDDON ON LAKE MARACAIBO!
           </h2>
           <p class="mono-font text-[12px] font-bold text-black/90 leading-snug">
-            Fly your Virtualoid in simultaneous tactical duels. Secret actions, speed-ordered resolution and the eternal lightning of Catatumbo.
+            Fly your PROTOCOL machine in simultaneous tactical duels. Secret actions, speed-ordered resolution and the eternal lightning of Catatumbo.
           </p>
           <div class="zone-shots">
             <figure><div class="vo-frame"><canvas id="shot-1" width="320" height="145" class="w-full h-auto block"></canvas></div><figcaption><strong>Duel:</strong> both pick in secret.</figcaption></figure>
@@ -131,9 +131,9 @@ import Base from '../layouts/Base.astro';
           </p>
           <p class="zone-body">
             The <strong>Catatumbo Lightning</strong> is not decoration: it falls on the board and
-            punishes anyone who parks badly. The rivals are Zulia cities —<strong>Cabimas,
-            San Francisco, Ciudad Ojeda, Santa Rita, Mene Grande</strong>— and the final boss is
-            <strong>Catatumbo</strong> itself.
+            punishes anyone who parks badly. The rivals are the <strong>PROTOCOL</strong>
+            machines —<strong>PROTOCOL-02 through PROTOCOL-06</strong>— each a recolour of the
+            same chassis, and the final boss is <strong>CATATUMBO</strong> itself.
           </p>
         </div>
       </article>
@@ -154,7 +154,7 @@ import Base from '../layouts/Base.astro';
             <li><span class="mono-font text-[#00F0FF] font-bold">ONLINE:</span> <em>host-authoritative</em> netcode: the host resolves and broadcasts; zero desync.</li>
           </ul>
           <dl class="zone-spec">
-            <div><dt>CONTROLS</dt><dd>WASD move · U action 1 · I action 2 · Enter start</dd></div>
+            <div><dt>CONTROLS</dt><dd>WASD or gamepad move · U confirm · I back · Enter start · touch pad on phones</dd></div>
           </dl>
         </div>
       </article>
@@ -1172,7 +1172,7 @@ import Base from '../layouts/Base.astro';
     ctx.fillText('CABINET 01', 18 * s, 27 * s);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('VE // MARACAIBO', 18 * s, 45 * s);
+    ctx.fillText('PROTOCOL // MARACAIBO', 18 * s, 45 * s);
 
     // Marca superior derecha: ERRACODE
     ctx.fillStyle = '#CBD5E1';
@@ -1875,7 +1875,7 @@ import Base from '../layouts/Base.astro';
   }
 
   // =========================================================================
-  // 4. MACHINE SELECT: DYNAMIC SVG WIREFRAME BLUEPRINTS VR.TEMJIN STYLE
+  // 4. MACHINE SELECT: DYNAMIC SVG WIREFRAME BLUEPRINTS
   // =========================================================================
   interface Virtualoid {
     code: string;
@@ -1891,9 +1891,9 @@ import Base from '../layouts/Base.astro';
 
   const virtualoids: Virtualoid[] = [
     {
-      code: 'MBV-04-MCBO',
-      fullName: 'MBV-04-MCBO RELAMPAGO',
-      shortName: 'VR.RELAMPAGO',
+      code: 'MB-01',
+      fullName: 'MB-01 PROTOCOL-01',
+      shortName: 'PROTOCOL-01',
       weapons: 'HIDDEN BOLT<br/>V SLASH / H SLASH<br/>DODGE + TELEPORT',
       stats: 'HP: 160 | SPD: HIGH | STANCE: BALANCE',
       sector: 'SECTOR: RAFAEL URDANETA BRIDGE',
@@ -1917,9 +1917,9 @@ import Base from '../layouts/Base.astro';
       </svg>`,
     },
     {
-      code: 'XBV-13-ZULIA',
-      fullName: 'XBV-13-ZULIA PALAFITO',
-      shortName: 'VR.PALAFITO',
+      code: 'MB-02',
+      fullName: 'MB-02 PROTOCOL-02',
+      shortName: 'PROTOCOL-02',
       weapons: 'BOLT ORB<br/>TELEPORT<br/>AMPHIBIOUS DODGE',
       stats: 'HP: 160 | SPD: VERY HIGH | STANCE: AGILE',
       sector: 'SECTOR: SANTA ROSA DE AGUA',
@@ -1938,9 +1938,9 @@ import Base from '../layouts/Base.astro';
       </svg>`,
     },
     {
-      code: 'RVR-01-LAGO',
-      fullName: 'RVR-01-LAGO URDANETA',
-      shortName: 'VR.URDANETA',
+      code: 'MB-03',
+      fullName: 'MB-03 PROTOCOL-03',
+      shortName: 'PROTOCOL-03',
       weapons: 'SOLAR CANNON<br/>H SLASH (AREA)<br/>BLOCK + GRAB',
       stats: 'HP: 160 | SPD: LOW | STANCE: HEAVY',
       sector: 'SECTOR: NAVIGATION CHANNEL',
