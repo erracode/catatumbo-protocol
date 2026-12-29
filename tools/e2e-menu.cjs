@@ -118,8 +118,8 @@ const docKey = (page, k) => page.evaluate((kk) => {
   check('pressing F during a live match toggles fullscreen', callsAfterF > 0, { calls: callsAfterF });
 
   // Clicking the in-game button must toggle fullscreen and must NOT leak the click
-  // into the cabinet mouse layer (window mousedown = confirm / P1_1). On a live
-  // decision window that would open the action menu (mp.o).
+  // into the cabinet input (touch layer = confirm / P1_1). On a live decision
+  // window that would open the action menu (mp.o).
   const before = await info();
   await page.evaluate(() => (window.__fsCalls = 0));
   await page.locator('#fs-toggle').click();

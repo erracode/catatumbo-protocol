@@ -126,8 +126,14 @@ const scene = {
   },
 };
 
+// --- fake gamepad state for the input layer ---
+// navigator.getGamepads() returns whatever this array holds; tests mutate it to
+// simulate a connected pad (standard mapping: axes[0]=L/R, axes[1]=U/D, buttons).
+let fakePad = null;
+
 const ctx = {
   console, Math, JSON, Object, Promise, Map, Set, setTimeout, clearTimeout, Date, Number, String, Array,
+  navigator: { getGamepads: () => (fakePad ? [fakePad] : []) },
   window: {
     addEventListener: (k, fn) => (listeners[k] = fn),
     removeEventListener() {},
@@ -301,11 +307,12 @@ const ok = (name, cond) => {
     'throw',
   );
 
-  // Mouse layer: pointerToArcade() is the whole mouse pipeline (commit d8ae567 shipped it
+  // Touch layer: pointerToArcade() is the whole pointer pipeline (commit d8ae567 shipped it
   // with no coverage). Drive the real pointer and assert the cursor actually moves.
-  const setPtr = (x, y) => {
+  const setPtr = (x, y, wasTouch = true) => {
     scene.input.activePointer.x = x;
     scene.input.activePointer.y = y;
+    scene.input.activePointer.wasTouch = wasTouch;
   };
 
   // Radial menu: hovering an option moves the row cursor.
@@ -328,7 +335,7 @@ const ok = (name, cond) => {
     }
     mouseOk = scene.mp.row !== before;
   }
-  ok('mouse hover moves the radial menu cursor', mouseOk);
+  ok('touch hover moves the radial menu cursor', mouseOk);
 
   // Touch layer: a finger tap resolves the same hover (with forgiving hit boxes) and
   // injects the confirm edge (P1_1) itself; a mouse pointer is left to the window layer.
@@ -339,20 +346,22 @@ const ok = (name, cond) => {
     scene.mp.o = 0;
     scene.mp.col = 2;
     const dc2 = S.dialCenter(scene);
-    // 90 px above the top-left plate centre: outside its mouse box (|dy| < 14) and
-    // nearer to it than to the other two plates, inside the finger radius (100).
+    // The point sits 90 px above the top-left plate centre: outside its tight box
+    // (|dy| < 14) and nearer to it than to the other two plates, inside the finger
+    // radius (100). The first call primes the hover position AND resolves the
+    // category in one go (the movement gate only blocks identical coords); the
+    // second call (y + 1) passes the gate and must resolve the same plate again.
     setPtr(dc2.x - 78, dc2.y - 128 - 90);
     S.pointerToArcade(scene);
-    const mouseCol = scene.mp.col;
-    scene.touch = true;
-    setPtr(dc2.x - 78, dc2.y - 128 - 90 + 1);
+    const firstCol = scene.mp.col;
+    setPtr(dc2.x - 78, dc2.y - 128 - 90 + 1); // different y -> passes the movement gate
     S.pointerToArcade(scene);
-    hitOk = mouseCol === 2 && scene.mp.col === 0;
+    hitOk = firstCol === 0 && scene.mp.col === 0;
 
     scene.touch = false;
     scene.c.h.P1_1 = false;
     scene.c.p.P1_1 = false;
-    scene.input.emit('pointerdown', { wasTouch: false }); // mouse: window mousedown owns it
+    scene.input.emit('pointerdown', { wasTouch: false }); // mouse pointer: ignored by the touch layer
     const mouseInjected = scene.c.h.P1_1 || scene.c.p.P1_1;
     scene.input.emit('pointerdown', { wasTouch: true });
     const held = scene.c.h.P1_1 && scene.c.p.P1_1 && scene.touch === true;
@@ -360,10 +369,48 @@ const ok = (name, cond) => {
     tapOk = !mouseInjected && held && !scene.c.h.P1_1;
     scene.c.p.P1_1 = false; // the synthetic press is consumed on the next tick; drop it here
   }
-  ok('finger hit boxes are forgiving, mouse boxes stay tight', hitOk);
+  ok('finger hit boxes are forgiving and resolve after the first move', hitOk);
   ok('touch pointers inject P1_1, mouse pointers do not', tapOk);
 
-  // Throw quadrant must be measured from the LOCAL seat. In net mode the guest is
+  // Gamepad layer: the poll runs every frame from handleInput. Simulate a connected
+  // pad and assert edge detection (press fires once, hold does not re-edge, release
+  // clears held) and that stick axes map to the UDLR codes.
+  const mkPad = (axes = [0, 0], btns = {}) => ({
+    connected: true,
+    axes,
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: !!btns[i], value: btns[i] ? 1 : 0 })),
+  });
+  const padOk = (() => {
+    const codes = ['P1_1', 'P1_2', 'P1_3', 'START1', 'P1_U', 'P1_D', 'P1_L', 'P1_R'];
+    const reset = () => {
+      for (const c of codes) { scene.c.h[c] = false; scene.c.p[c] = false; }
+      scene.c.n = 0;
+    };
+    let ok = true;
+    const check = (name, cond) => { if (!cond) ok = false; else console.log('    ok   pad: ' + name); };
+    reset();
+    fakePad = mkPad([0, 0], {});
+    scene.__pollGamepad(); // press nothing: no edges, no holds
+    check('idle pad produces no state', !scene.c.h.P1_1 && !scene.c.p.P1_1 && scene.c.n === 0);
+    fakePad = mkPad([0, 0], { 0: true }); // A down
+    scene.__pollGamepad();
+    check('A press fires one edge', scene.c.h.P1_1 && scene.c.p.P1_1 && scene.c.n === 1);
+    scene.c.p.P1_1 = false; // consume the edge, as handleInput does
+    scene.__pollGamepad();
+    check('holding A does not re-edge', scene.c.h.P1_1 && !scene.c.p.P1_1 && scene.c.n === 1);
+    fakePad = mkPad([0, 0], {}); // A up
+    scene.__pollGamepad();
+    check('releasing A clears held', !scene.c.h.P1_1 && scene.c.n === 1);
+    fakePad = mkPad([-1, -1], {}); // stick up-left
+    scene.__pollGamepad();
+    check('stick up-left sets U and L', scene.c.h.P1_U && scene.c.h.P1_L && scene.c.p.P1_U && scene.c.p.P1_L);
+    fakePad = mkPad([0, 0], { 12: true, 15: true }); // d-pad up + right
+    scene.__pollGamepad();
+    check('d-pad mirrors the stick codes', scene.c.h.P1_U && scene.c.h.P1_R && scene.c.h.P1_L === false);
+    fakePad = null;
+    return ok;
+  })();
+  ok('gamepad poll: edges fire once, holds and releases track state', padOk);
   // seat 1, so aiming from vw[0] would mirror the direction.
   // The assertion is DISCRIMINATING: the pointer is placed so that reading the quadrant
   // from seat 0 and from seat 1 yield different answers.

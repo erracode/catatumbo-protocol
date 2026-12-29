@@ -234,22 +234,100 @@ const createControls = (scene) => {
     const code = KEYBOARD_TO_ARCADE[normalizeIncomingKey(event.key)];
     return code && code[1] === '2' && 'UDLR'.includes(code[3]) ? 'P1_' + code[3] : code;
   };
+  // Keyboard and touch each track their own held map, then merge into controls.h.
+  // The edge check reads the merged state, so holding a key and tapping the screen
+  // with the same code fires exactly one edge; releasing only clears when neither
+  // source holds the code anymore.
+  const kbHeld = Object.create(null);
+  const touchHeld = Object.create(null);
+  const syncHeld = (code) => {
+    controls.h[code] = !!(kbHeld[code] || touchHeld[code]);
+  };
   const onKeyDown = (event) => {
-    // Escape mirrors the right-click "back" (P1_2). P1_2 is a pure cancel/back code: it
+    // Escape mirrors the cabinet "back" (P1_2). P1_2 is a pure cancel/back code: it
     // is only ever consumed as "return to the previous menu", never as a combat action
     // (the abilities live on P1_1..P1_6). So reusing it here cannot fire a move.
     const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
     if (!code) return;
-    if (!controls.h[code]) controls.p[code] = true, controls.n++;
-    controls.h[code] = true;
+    if (!kbHeld[code] && !controls.h[code]) controls.p[code] = true, controls.n++;
+    kbHeld[code] = true;
+    syncHeld(code);
   };
   const onKeyUp = (event) => {
     const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
-    if (code) controls.h[code] = false;
+    if (!code) return;
+    kbHeld[code] = false;
+    syncHeld(code);
   };
+
+  // ---- Gamepad layer ----
+  // First connected pad, polled once per frame (see pollGamepad below). Standard
+  // mapping: axes/stick -> UDLR, A(0) -> P1_1, B(1) -> P1_2, X(2) -> P1_3,
+  // Start(9) -> START1, d-pad (12-15) mirrors the stick. Edge detection is per code
+  // so keyboard and pad can drive the same pipeline without re-triggering.
+  const padBtnMap = [
+    [0, 'P1_1'], // A: confirm
+    [1, 'P1_2'], // B: back
+    [2, 'P1_3'], // X: menu / name editor
+    [3, 'P1_4'], // Y: ability 4
+    [4, 'P1_5'], // LB: ability 5
+    [5, 'P1_6'], // RB: ability 6
+    [9, 'START1'], // Start: confirm / continue
+    [12, 'P1_U'],
+    [13, 'P1_D'],
+    [14, 'P1_L'],
+    [15, 'P1_R'],
+  ];
+  const padDown = Object.create(null);
+  const PAD_DEAD = 0.35; // ignore stick noise around the neutral zone
+
+  // Poll the first connected pad once per frame (called from handleInput). A pressed
+  // axis or button becomes the code's held state; the edge fires once per press.
+  const pollGamepad = () => {
+    const list = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const pad = list && list.find((p) => p && p.connected);
+    if (!pad) return;
+    const ax = pad.axes || [];
+    const btn = pad.buttons || [];
+    const now = Object.create(null);
+    // Stick up/left are negative: axis0 neg -> L, pos -> R; axis1 neg -> U, pos -> D.
+    const axVal = (i) => {
+      const v = ax[i] || 0;
+      return v <= -PAD_DEAD ? -1 : v >= PAD_DEAD ? 1 : 0;
+    };
+    const ax0 = axVal(0);
+    const ax1 = axVal(1);
+    const b = (i) => !!(btn[i] && btn[i].pressed);
+    // OR the stick and the d-pad into the same UDLR codes, so pressing either one
+    // holds the direction. (A plain assignment would let the d-pad buttons wipe
+    // the stick state whenever the d-pad is idle.)
+    now.P1_L = ax0 === -1 || b(14);
+    now.P1_R = ax0 === 1 || b(15);
+    now.P1_U = ax1 === -1 || b(12);
+    now.P1_D = ax1 === 1 || b(13);
+    for (const [i, code] of padBtnMap) now[code] = !!(now[code] || b(i));
+    // Every polled code (stick axes AND d-pad buttons) gets the same edge/held
+    // treatment as keyboard keys, so pad activity feeds the idle watchdog too.
+    for (const code of Object.keys(now)) {
+      const down = !!now[code];
+      if (down && !padDown[code]) {
+        if (!controls.h[code]) controls.p[code] = true, controls.n++;
+        controls.h[code] = true;
+      } else if (down && controls.h[code]) {
+        // Hold: nothing to do, the edge already fired.
+      } else if (!down && padDown[code]) {
+        controls.h[code] = false;
+      }
+      padDown[code] = down;
+    }
+  };
+  // Exposed on the scene so handleInput (and tests) can drive the poll every frame.
+  scene.__pollGamepad = pollGamepad;
 
   // Losing focus while a key is held would leave it stuck down (no keyup ever arrives).
   const onBlur = () => {
+    for (const k in kbHeld) kbHeld[k] = false;
+    for (const k in touchHeld) touchHeld[k] = false;
     for (const k in controls.h) controls.h[k] = false;
   };
 
@@ -258,43 +336,22 @@ const createControls = (scene) => {
   window.addEventListener('blur', onBlur);
   // Grab keyboard focus at boot: the dev dashboard only forwards keys typed inside the game frame.
   window.focus();
-  // ---- Mouse layer: inject synthetic arcade presses into the SAME pipeline ----
-  // Left click = confirm (P1_1), right click / context menu = back (P1_2).
-  // The pointer's position is resolved per-frame in pointerToArcade (below),
-  // which writes the equivalent stick direction for the hovered cell/option.
-  const onPointerDown = (e) => {
-    scene.touch = false; // last device wins: mouse hover keeps the tight hit boxes
-    if (e.button === 0) {
-      if (!controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
-      controls.h.P1_1 = true;
-    } else if (e.button === 2) {
-      if (!controls.h.P1_2) controls.p.P1_2 = true, controls.n++;
-      controls.h.P1_2 = true;
-    }
-  };
-  const onPointerUp = (e) => {
-    if (e.button === 0) controls.h.P1_1 = false;
-    if (e.button === 2) controls.h.P1_2 = false;
-  };
-  const onContextMenu = (e) => e.preventDefault();
-  window.addEventListener('mousedown', onPointerDown);
-  window.addEventListener('mouseup', onPointerUp);
-  window.addEventListener('contextmenu', onContextMenu);
 
   // ---- Touch layer: a tap is pointer-move plus confirm ----
   // Phaser tracks touch on the same activePointer, so pointerToArcade resolves the tap
   // position to a menu plate / cell / card. What a finger cannot produce is the click,
   // so touch injects the confirm press (P1_1) itself, held until the finger lifts.
-  // Mouse pointers are ignored here: the window mousedown layer above owns them.
   const onTouchDown = (pointer) => {
     if (!pointer.wasTouch) return;
-    scene.touch = true; // last device wins: finger taps get forgiving hit boxes
-    if (!controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
-    controls.h.P1_1 = true;
+    scene.touch = true; // last device wins: touch copy stays on
+    if (!touchHeld.P1_1 && !controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
+    touchHeld.P1_1 = true;
+    syncHeld('P1_1');
   };
   const onTouchUp = (pointer) => {
     if (!pointer.wasTouch) return;
-    controls.h.P1_1 = false;
+    touchHeld.P1_1 = false;
+    syncHeld('P1_1');
   };
   scene.input.on('pointerdown', onTouchDown);
   scene.input.on('pointerup', onTouchUp);
@@ -304,9 +361,6 @@ const createControls = (scene) => {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
-    window.removeEventListener('mousedown', onPointerDown);
-    window.removeEventListener('mouseup', onPointerUp);
-    window.removeEventListener('contextmenu', onContextMenu);
     scene.input.off('pointerdown', onTouchDown);
     scene.input.off('pointerup', onTouchUp);
     scene.input.off('pointerupoutside', onTouchUp);
@@ -2161,6 +2215,9 @@ const resetMatch = (s, mode, next) => {
   s.thR = null;
   s.locking = false;
   s.mp = { col: 0, row: 0, o: 0 };
+  // Reset the hover memory per turn so the first touch after a reset re-resolves.
+  s.lPx = -1;
+  s.lPy = -1;
   s.wa = 0;
   if (mode === MD_ATTRACT) s.as = s.time.now;
   if (mode === MD_ATTRACT) s.stg = 0;
@@ -2291,18 +2348,20 @@ const selPlan = (s) => {
   return { a: s.sel.a, d: s.sel.d };
 };
 
-// ---- Mouse support ----
-// The pointer writes synthetic arcade presses into the same pipeline (controls.p),
-// so menus, aiming and sub-rounds all stay key-driven. Hover resolution per phase:
+// ---- Touch pointer support ----
+// Touch is the only pointer device that drives the hover layer: the desktop mouse
+// no longer hijacks menus (keyboard and gamepad own the stick codes instead).
+// Hover resolution per phase:
 //
-//   attract menus (mode/machine select)  → triangle/row under the cursor toggles
+//   attract menus (mode/machine select)  → nearest row plate under the finger
 //   S_CHOOSE (radial menu)               → hovered category/option highlights+selects
 //   S_AIM (strike/teleport/rayo)         → hovered reachable cell becomes sel.cur
-//   S_AIM directional                    → direction from mecha toward the cursor
+//   S_AIM directional                    → direction from mecha toward the finger
 //   clash cards / throw                  → click-through (confirm is enough)
 //
-// Only hover→direction is synthesized here; clicks were wired in createControls.
-// Radial menu centre in screen space, shared by the renderer, the mouse layer and tests.
+// Hit boxes are finger-sized everywhere: plates get a generous radius, cells the
+// full tile. Only hover→direction is synthesized here; taps are wired in createControls.
+// Radial menu centre in screen space, shared by the renderer, the touch layer and tests.
 const dialCenter = (s) => {
   const u = s.vw[meIdx()];
   const p = screenPoint(s, toIso(u.gx, u.gy));
@@ -2311,13 +2370,14 @@ const dialCenter = (s) => {
 
 const pointerToArcade = (s) => {
   const ptr = s.input.activePointer;
-  // Both online seats are humans with their own mouse: no seat gate here.
-  if (!ptr) return;
+  // Only touch pointers drive the hover layer: on desktop the cursor no longer
+  // hijacks the menu (keyboard and gamepad own the stick codes instead).
+  if (!ptr || !ptr.wasTouch) return;
   const px = ptr.x;
   const py = ptr.y;
   if (px == null || py == null) return;
-  // The pointer only wins when it actually moves: pointerToArcade runs every frame, so
-  // a resting cursor used to overwrite the keyboard cursor (and the aim) each frame,
+  // The finger only wins when it actually moves: pointerToArcade runs every frame, so
+  // a resting pointer used to overwrite the keyboard cursor (and the aim) each frame,
   // making keys unusable. Now the last device the player touched takes over.
   if (px === s.lPx && py === s.lPy) return;
   s.lPx = px;
@@ -2327,28 +2387,18 @@ const pointerToArcade = (s) => {
   if (s.md === MD_ATTRACT && s.stg === 1) {
     // Row layout mirrors the draw pass: one row when online is disabled.
     const modes = BOOT.netEnabled ? [0, 1] : [0];
-    if (s.touch) {
-      // Finger: nearest row plate inside a forgiving radius (a tap on the footer card
-      // stays outside it, so it never silently starts the online mode).
-      let best = -1;
-      let bd = 1e9;
-      modes.forEach((k, row) => {
-        const d = (px - 400) * (px - 400) + (py - (296 + row * 66 + 26)) * (py - (296 + row * 66 + 26));
-        if (d < bd) bd = d, best = k;
-      });
-      if (best >= 0 && px >= 160 && px <= 640 && bd < 48 * 48 && s.mo !== best) {
-        s.mo = best;
-        s.sfx.tick();
-      }
-      return;
-    }
+    // Nearest row plate inside a forgiving radius (a tap on the footer card stays
+    // outside it, so it never silently starts the online mode).
+    let best = -1;
+    let bd = 1e9;
     modes.forEach((k, row) => {
-      const y = 296 + row * 66;
-      if (px >= 180 && px <= 620 && py >= y && py <= y + 52 && s.mo !== k) {
-        s.mo = k;
-        s.sfx.tick();
-      }
+      const d = (px - 400) * (px - 400) + (py - (296 + row * 66 + 26)) * (py - (296 + row * 66 + 26));
+      if (d < bd) bd = d, best = k;
     });
+    if (best >= 0 && px >= 160 && px <= 640 && bd < 48 * 48 && s.mo !== best) {
+      s.mo = best;
+      s.sfx.tick();
+    }
     return;
   }
 
@@ -2379,27 +2429,17 @@ const pointerToArcade = (s) => {
     const side = cx < 530 ? 1 : -1;
     const cardX = side > 0 ? M_min(W - 174, cx + 88) : M_max(14, cx - 262);
     const cardY = M_max(100, M_min(H - 170 - opts.length * 43, cy - 83));
-    if (s.touch) {
-      // Finger: nearest card inside a forgiving radius (cards are 43 px apart).
-      let best = -1;
-      let bd = 1e9;
-      opts.forEach((_, k) => {
-        const d = (px - (cardX + 76)) * (px - (cardX + 76)) + (py - (cardY + k * 43 + 18)) * (py - (cardY + k * 43 + 18));
-        if (d < bd) bd = d, best = k;
-      });
-      if (best >= 0 && bd < 110 * 110 && s.ci !== best) {
-        s.ci = best;
-        s.sfx.tick();
-      }
-      return;
-    }
+    // Finger: nearest card inside a forgiving radius (cards are 43 px apart).
+    let best = -1;
+    let bd = 1e9;
     opts.forEach((_, k) => {
-      const y = cardY + k * 43;
-      if (px >= cardX && px <= cardX + 160 && py >= y && py <= y + 38 && s.ci !== k) {
-        s.ci = k;
-        s.sfx.tick();
-      }
+      const d = (px - (cardX + 76)) * (px - (cardX + 76)) + (py - (cardY + k * 43 + 18)) * (py - (cardY + k * 43 + 18));
+      if (d < bd) bd = d, best = k;
     });
+    if (best >= 0 && bd < 110 * 110 && s.ci !== best) {
+      s.ci = best;
+      s.sfx.tick();
+    }
     return;
   }
   if (s.md === S_PLAY && s.ph === Q_THROW) {
@@ -2425,31 +2465,20 @@ const pointerToArcade = (s) => {
     const cy = dc.y;
     const dx = px - cx;
     const dy = py - cy;
-    const tch = s.touch;
     if (!s.mp.o) {
       // Categories: three plates; hovering one opens its column (single-level shortcut).
       const cats = [[-78, -128], [78, -128], [0, 128]];
-      if (tch) {
-        // Finger: nearest plate inside a generous radius (the mouse boxes are too thin).
-        let best = -1;
-        let bd = 1e9;
-        for (let k = 0; k < 3; k++) {
-          const d = (px - cx - cats[k][0]) * (px - cx - cats[k][0]) + (py - cy - cats[k][1]) * (py - cy - cats[k][1]);
-          if (d < bd) bd = d, best = k;
-        }
-        if (best >= 0 && bd < 100 * 100 && s.mp.col !== best) {
-          s.mp.col = best;
-          s.mp.row = M_min(s.mp.row, buildMenu(u)[best].length - 1);
-          s.sfx.tick();
-        }
-        return;
-      }
+      // Nearest plate inside a generous radius (the thin boxes are too small for a finger).
+      let best = -1;
+      let bd = 1e9;
       for (let k = 0; k < 3; k++) {
-        if (Math.abs(dx - cats[k][0]) < 54 && Math.abs(dy - cats[k][1]) < 14 && s.mp.col !== k) {
-          s.mp.col = k;
-          s.mp.row = M_min(s.mp.row, buildMenu(u)[k].length - 1);
-          s.sfx.tick();
-        }
+        const d = (px - cx - cats[k][0]) * (px - cx - cats[k][0]) + (py - cy - cats[k][1]) * (py - cy - cats[k][1]);
+        if (d < bd) bd = d, best = k;
+      }
+      if (best >= 0 && bd < 100 * 100 && s.mp.col !== best) {
+        s.mp.col = best;
+        s.mp.row = M_min(s.mp.row, buildMenu(u)[best].length - 1);
+        s.sfx.tick();
       }
       return;
     }
@@ -2461,29 +2490,19 @@ const pointerToArcade = (s) => {
       const a = 0.25 + (ri - (col.length - 1) / 2) * stepA;
       return [cx + side * M_cos(a) * 132, cy + M_sin(a) * 110];
     };
-    if (tch) {
-      // Finger: nearest option plate (the dial centre stays outside the radius, so a tap
-      // on the centre keeps the current row instead of snapping to a random option).
-      let best = -1;
-      let bd = 1e9;
-      col.forEach((_, ri) => {
-        const [ox, oy] = optAt(ri);
-        const d = (px - ox) * (px - ox) + (py - oy) * (py - oy);
-        if (d < bd) bd = d, best = ri;
-      });
-      if (best >= 0 && bd < 90 * 90 && s.mp.row !== best) {
-        s.mp.row = best;
-        s.sfx.tick();
-      }
-      return;
-    }
-    col.forEach((act, ri) => {
+    // Nearest option plate (the dial centre stays outside the radius, so a tap
+    // on the centre keeps the current row instead of snapping to a random option).
+    let best = -1;
+    let bd = 1e9;
+    col.forEach((_, ri) => {
       const [ox, oy] = optAt(ri);
-      if (Math.abs(px - ox) < 62 && Math.abs(py - oy) < 13 && s.mp.row !== ri) {
-        s.mp.row = ri;
-        s.sfx.tick();
-      }
+      const d = (px - ox) * (px - ox) + (py - oy) * (py - oy);
+      if (d < bd) bd = d, best = ri;
     });
+    if (best >= 0 && bd < 90 * 90 && s.mp.row !== best) {
+      s.mp.row = best;
+      s.sfx.tick();
+    }
     return;
   }
 
@@ -2522,6 +2541,7 @@ const pointerToArcade = (s) => {
 
 const handleInput = (s, time) => {
   const c = s.c;
+  if (s.__pollGamepad) s.__pollGamepad();
   pointerToArcade(s);
   const start = () => consumePressed(c, 'START1') || consumePressed(c, 'P1_1');
 
@@ -3737,7 +3757,7 @@ const drawHud = (s, time) => {
         gw.setPosition(cx - c.x * 1.7, 320 - c.y * 1.7);
         drawMecha(gw, 0, 0, DIR_KEYS[M_floor(time / 520) % 4], col, 0.35, 0, 0, S_IDLE, 0, 1, MECHS[s.mi].p);
       }
-      setT(ui.sel[k], mech >= 0 ? MECHS[mech].n : joined ? MECHS[s.mi].n + '  ‹ ›' : 'ESPERANDO...');
+      setT(ui.sel[k], mech >= 0 ? MECHS[mech].n : joined ? MECHS[s.mi].n + '  ‹ ›' : 'WAITING...');
       tint(ui.sel[k], mech >= 0 ? hex(MECHS[mech].p[1]) : '#c8ccd8');
       ui.sel[k].setPosition(cx, 386);
       // Pilot tag on a slab, M.S.B.S. header style: live usernames.

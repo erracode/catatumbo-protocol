@@ -236,8 +236,9 @@ import Base from '../layouts/Base.astro';
   }
 
   /* Touch overlay: BACK (P1_2) and MENU (P1_3) are the two cabinet codes a finger cannot
-     produce (right click, O). Hidden on mouse-only devices; shown on coarse pointers or
-     after the first touch (page script toggles .is-on). */
+     produce (the confirm tap is injected by the touch layer; O has no finger equivalent).
+     Hidden on mouse-only devices; shown on coarse pointers or after the first touch
+     (page script toggles .is-on). */
   .touch-pad {
     position: absolute;
     left: 8px;
@@ -587,9 +588,10 @@ import Base from '../layouts/Base.astro';
     }
   }
 
-  // The game's mouse layer listens on window (left click = confirm, right = back), so a
-  // click on this DOM overlay must not leak into the cabinet input.
-  for (const ev of ['mousedown', 'mouseup']) {
+  // The touch layer treats any pointer event as a confirm tap, so clicks on this DOM
+  // overlay must not reach the canvas: stop pointer events here and dispatch the
+  // fullscreen intent directly.
+  for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) {
     fsBtn?.addEventListener(ev, (e) => e.stopPropagation());
   }
   fsBtn?.addEventListener('click', () => {
@@ -628,9 +630,9 @@ import Base from '../layouts/Base.astro';
   function wireTouchButton(id: string, key: string) {
     const btn = document.getElementById(id);
     if (!btn) return;
-    // A tap on a DOM button also synthesizes mousedown/mouseup, which the game's mouse
-    // layer listens for on window: stop them so the button never confirms a move.
-    for (const ev of ['mousedown', 'mouseup']) btn.addEventListener(ev, (e) => e.stopPropagation());
+    // A tap on a DOM button also synthesizes mouse/pointer events; stop them so the
+    // button never confirms a move on the canvas behind it.
+    for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) btn.addEventListener(ev, (e) => e.stopPropagation());
     btn.addEventListener('click', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
