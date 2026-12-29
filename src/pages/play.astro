@@ -32,6 +32,10 @@ import Base from '../layouts/Base.astro';
       >
         <span class="fs-icon" aria-hidden="true">⛶</span>
       </button>
+      <div id="input-legend" class="input-legend" role="note" aria-label="Controls legend">
+        <span class="input-legend__keys mono-font">WASD MOVE · U OK · I BACK · O MENU · J K L · ENTER START</span>
+        <span id="pad-badge" class="input-legend__pad mono-font" hidden>● PAD</span>
+      </div>
     </div>
     <div id="net-status" class="net-status" role="status" aria-live="polite" hidden>
       <span id="net-status-text" class="mono-font"></span>
@@ -278,6 +282,44 @@ import Base from '../layouts/Base.astro';
     -webkit-user-select: none;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Input legend overlay: a non-invasive cheat-sheet of the cabinet codes. Lives inside
+     #game-root so it survives fullscreen. pointer-events:none keeps it off the tap
+     pipeline; the pad badge lights up when a gamepad is connected. */
+  .input-legend {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 16px);
+    padding: 5px 9px;
+    background: rgba(5, 7, 10, 0.55);
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    opacity: 0.55;
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .input-legend__keys {
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    color: #7fb8dd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .input-legend__pad {
+    font-size: 9px;
+    letter-spacing: 0.06em;
+    color: #10f57a;
+    white-space: nowrap;
+  }
+  .input-legend__pad[hidden] {
+    display: none;
   }
 
   /* Fullscreen: fill the viewport, letterbox the 4:3 Phaser canvas via FIT */
@@ -641,6 +683,21 @@ import Base from '../layouts/Base.astro';
   }
   wireTouchButton('touch-back', 'Escape');
   wireTouchButton('touch-menu', 'o');
+
+  // Pad badge: shows ● PAD while a gamepad is connected. Poll once at load and keep
+  // in sync with gamepadconnected/gamepaddisconnected. A synthetic connect event (no
+  // real pad attached yet) still lights the badge: the event means the page should
+  // treat pad input as available.
+  const padBadge = document.getElementById('pad-badge');
+  const padConnected = () => !!(navigator.getGamepads?.() || []).some((p: any) => p && p.connected);
+  function syncPadBadge() {
+    if (padBadge) padBadge.hidden = !padConnected();
+  }
+  window.addEventListener('gamepadconnected', () => {
+    if (padBadge) padBadge.hidden = false;
+  });
+  window.addEventListener('gamepaddisconnected', syncPadBadge);
+  syncPadBadge();
 
   let game: any = null;
 

@@ -234,15 +234,41 @@ const createControls = (scene) => {
     const code = KEYBOARD_TO_ARCADE[normalizeIncomingKey(event.key)];
     return code && code[1] === '2' && 'UDLR'.includes(code[3]) ? 'P1_' + code[3] : code;
   };
-  // Keyboard and touch each track their own held map, then merge into controls.h.
-  // The edge check reads the merged state, so holding a key and tapping the screen
-  // with the same code fires exactly one edge; releasing only clears when neither
-  // source holds the code anymore.
+  // Keyboard and the on-screen gamepad each track their own held map, then merge into
+  // controls.h. The edge check reads the merged state, so holding a key and pressing
+  // the pad with the same code fires exactly one edge; releasing only clears when
+  // neither source holds the code anymore.
   const kbHeld = Object.create(null);
-  const touchHeld = Object.create(null);
+  const padHeld = Object.create(null);
   const syncHeld = (code) => {
-    controls.h[code] = !!(kbHeld[code] || touchHeld[code]);
+    controls.h[code] = !!(kbHeld[code] || padHeld[code]);
   };
+  // The on-screen pad dispatches real KeyboardEvents on window, so its presses flow
+  // through the same key pipeline as a physical keyboard. Mark them as pad-held too,
+  // so a held pad button is never wiped by an unrelated keyboard event.
+  const markPad = (event) => {
+    if (!event || !event.key) return;
+    const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
+    if (code) padHeld[code] = true;
+  };
+  const unmarkPad = (event) => {
+    if (!event || !event.key) return;
+    const code = event.key === 'Escape' || event.key === 'Esc' ? 'P1_2' : codeOf(event);
+    if (!code) return;
+    padHeld[code] = false;
+    syncHeld(code);
+  };
+  const onMarkPadKey = (event) => markPad(event);
+  const onUnmarkPadKey = (event) => unmarkPad(event);
+  const onPadConnect = () => { scene.padOn = true; };
+  const onPadDisconnect = () => { scene.padOn = false; };
+  window.addEventListener('keydown', onMarkPadKey, true);
+  window.addEventListener('keyup', onUnmarkPadKey, true);
+  // Track pad presence for the on-screen legend and the pad-aware HUD hints.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('gamepadconnected', onPadConnect);
+    window.addEventListener('gamepaddisconnected', onPadDisconnect);
+  }
   const onKeyDown = (event) => {
     // Escape mirrors the cabinet "back" (P1_2). P1_2 is a pure cancel/back code: it
     // is only ever consumed as "return to the previous menu", never as a combat action
@@ -286,6 +312,7 @@ const createControls = (scene) => {
   const pollGamepad = () => {
     const list = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = list && list.find((p) => p && p.connected);
+    scene.padOn = !!pad;
     if (!pad) return;
     const ax = pad.axes || [];
     const btn = pad.buttons || [];
@@ -327,7 +354,7 @@ const createControls = (scene) => {
   // Losing focus while a key is held would leave it stuck down (no keyup ever arrives).
   const onBlur = () => {
     for (const k in kbHeld) kbHeld[k] = false;
-    for (const k in touchHeld) touchHeld[k] = false;
+    for (const k in padHeld) padHeld[k] = false;
     for (const k in controls.h) controls.h[k] = false;
   };
 
@@ -337,20 +364,21 @@ const createControls = (scene) => {
   // Grab keyboard focus at boot: the dev dashboard only forwards keys typed inside the game frame.
   window.focus();
 
-  // ---- Touch layer: a tap is pointer-move plus confirm ----
-  // Phaser tracks touch on the same activePointer, so pointerToArcade resolves the tap
-  // position to a menu plate / cell / card. What a finger cannot produce is the click,
-  // so touch injects the confirm press (P1_1) itself, held until the finger lifts.
+  // ---- On-screen gamepad layer ----
+  // The DOM pad (see play.astro) dispatches real KeyboardEvents on window, so its
+  // presses flow through the exact same key pipeline as a physical keyboard. The pad
+  // tracks its own held map (padHeld) so a held pad button is not wiped by an unrelated
+  // keyboard event; releases from the DOM clear padHeld before the merged state is read.
   const onTouchDown = (pointer) => {
     if (!pointer.wasTouch) return;
     scene.touch = true; // last device wins: touch copy stays on
-    if (!touchHeld.P1_1 && !controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
-    touchHeld.P1_1 = true;
+    if (!padHeld.P1_1 && !controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
+    padHeld.P1_1 = true;
     syncHeld('P1_1');
   };
   const onTouchUp = (pointer) => {
     if (!pointer.wasTouch) return;
-    touchHeld.P1_1 = false;
+    padHeld.P1_1 = false;
     syncHeld('P1_1');
   };
   scene.input.on('pointerdown', onTouchDown);
@@ -358,6 +386,10 @@ const createControls = (scene) => {
   scene.input.on('pointerupoutside', onTouchUp);
 
   scene.events.once('shutdown', () => {
+    window.removeEventListener('keydown', onMarkPadKey, true);
+    window.removeEventListener('keyup', onUnmarkPadKey, true);
+    window.removeEventListener('gamepadconnected', onPadConnect);
+    window.removeEventListener('gamepaddisconnected', onPadDisconnect);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
@@ -1725,8 +1757,14 @@ const createAudio = (scene) => {
   const ctx = scene.sound && scene.sound.context;
   const ready = () => {
     if (!ctx || scene.md !== S_PLAY) return false;
-    if (ctx.state === 'suspended') ctx.resume();
-    return true;
+    // Phaser closes the AudioContext on destroy; a scene torn down mid-turn would
+    // otherwise throw on every later sfx call. resume() rejects once the context is
+    // closed, so swallow it instead of leaving an unhandled rejection.
+    if (ctx.state === 'suspended') {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    return ctx.state !== 'closed';
   };
   // Music bus sits under the SFX, which go straight to the destination.
   // mel feeds the bus dry and through a 0-3 ms delay swept by a 0.6 Hz LFO: a phaser/flanger sheen
@@ -2021,6 +2059,7 @@ function create() {
   // True when the last pointer device was a finger (or the device only has a coarse
   // pointer): switches hover hit boxes to finger-sized and the on-screen copy to touch.
   this.touch = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  this.padOn = false; // true while a gamepad is connected (set by pollGamepad / pad events)
   this.lbOff = null; // lobby subscription cancel fn
   this.wt = ''; // net wait banner text
   this.wtS = 0;
@@ -2056,7 +2095,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, pad: !!scene.padOn, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -3450,6 +3489,7 @@ const drawHud = (s, time) => {
   const us = s.q.us;
   const play = s.md === S_PLAY;
   const tch = !!s.touch; // touch copy: the keyboard hints are useless on a phone
+  const pad = !!s.padOn; // gamepad connected: pad hints take precedence over touch copy
   const arc = (x, y, r, a, b, color, width, alpha = 1) => {
     g.lS(width, color, alpha);
     g.beginPath();
@@ -3519,7 +3559,7 @@ const drawHud = (s, time) => {
     }
   } else if (play && aiming) {
     ph = 'AIM ' + ACTIONS[s.sel.a].n;
-    hint = tch ? 'TAP: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
+    hint = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
   } else if (play && s.ph === S_CHOOSE && !canAct(me)) {
     ph = me.o ? 'OPEN' : ST_NAME[me.st];
     hint = 'NO ACTION';
@@ -3527,19 +3567,19 @@ const drawHud = (s, time) => {
     ph = 'ORDER LOCKED';
     hint = time > s.cRdy ? 'READY' : 'CPU ENCRYPTING...';
   } else if (play && s.ph === S_CLASH) {
-    ph = tch ? 'CLASH // TAP: CONFIRM' : 'CLASH // U: CONFIRM';
+    ph = pad ? 'CLASH // A: CONFIRM' : tch ? 'CLASH // TAP: CONFIRM' : 'CLASH // U: CONFIRM';
     hint = 'PARRY>THRUST>FEINT>PARRY  BURST>THRUST/FEINT';
   } else if (play && s.ph === Q_THROW) {
     ph = 'CAUGHT // THROW';
-    hint = tch ? 'TAP: THROW' : 'U: THROW';
+    hint = pad ? 'A: THROW' : tch ? 'TAP: THROW' : 'U: THROW';
   } else if (s.ph === Q_RESOLVE) ph = s.bn;
   if (play && !s.tl && s.wa) {
     ph = 'STAY HERE?';
-    hint = tch ? 'TAP' : 'PRESS';
+    hint = pad ? 'A' : tch ? 'TAP' : 'PRESS';
   } else if (play && aiming) {
     const a = s.sel.a;
     hint = s.ph === S_CHOOSE
-      ? s.mp.o ? (tch ? 'TAP: PICK   ↩: BACK' : 'U: PICK   I: BACK') : (tch ? 'TAP: VIEW OPTIONS' : 'U: VIEW OPTIONS')
+      ? s.mp.o ? (pad ? 'A: PICK   B: BACK' : tch ? 'TAP: PICK   ↩: BACK' : 'U: PICK   I: BACK') : (pad ? 'A: VIEW OPTIONS' : tch ? 'TAP: VIEW OPTIONS' : 'U: VIEW OPTIONS')
       : STRIKE_ACTS.includes(a) ? 'RED = RANGE'
       : a === A_PARRY ? 'PARRY: FRONT'
       : a === S_GRAB ? 'SCENE = WEAPON' : hint;
@@ -3666,13 +3706,13 @@ const drawHud = (s, time) => {
     crtGrid(g, C_grid);
     g.fS(C_grid, 1);
     g.fR(255, 45, 290, 19);
-    card = (tch ? 'TAP: PICK AND CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
+    card = (pad ? 'STICK: MOVE AND PICK\nA: CONFIRM' : tch ? 'TAP: PICK AND CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
     big = 'CATATUMBO';
     big2 = 'PROTOCOL';
     tint(ui.big, C_gold);
     ui.big.setY(122).setScale(1);
     ui.big2.setPosition(W / 2, 184);
-    press = blinkOn ? (tch ? 'TAP THE SCREEN' : 'PRESS START') : '';
+    press = blinkOn ? (pad ? 'PRESS START' : tch ? 'TAP THE SCREEN' : 'PRESS START') : '';
   } else if (!play && s.stg === 1) {
     // Mode select: the demo is frozen behind a full CRT plate.
     g.fS(0x01060a, 0.96);
@@ -3701,7 +3741,7 @@ const drawHud = (s, time) => {
       tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
       ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = tch ? 'TAP: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
+    card = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
     ui.card.setY(478);
     if (s.netNo > time) {
       card = 'ONLINE UNAVAILABLE';
@@ -3773,7 +3813,7 @@ const drawHud = (s, time) => {
     const oppJoined = l && l['seat-' + (1 - my)] && l['seat-' + (1 - my)].joined;
     if (both) card = 'PREPARING BATTLE...';
     else if (!oppJoined) card = blinkOn ? 'SHARE THE LINK TO INVITE' : '';
-    else card = tch ? 'TAP: PICK AND READY   ≡: NAME   ↩: EXIT' : 'A/D: MACHINE   U: READY   O: NAME   I: EXIT';
+    else card = pad ? 'A: PICK AND READY   X: NAME   B: EXIT' : tch ? 'TAP: PICK AND READY   ≡: NAME   ↩: EXIT' : 'A/D: MACHINE   U: READY   O: NAME   I: EXIT';
     ui.card.setY(505);
     tint(ui.card, both ? C_gold : C_grid);
     tint(ui.press, C_gold);
@@ -3844,11 +3884,11 @@ const drawHud = (s, time) => {
     const won = win === (BOOT.mode === 'net' ? BOOT.myIndex : 0);
     title = win < 0 ? 'DRAW' : !won ? 'DEFEAT' : BOOT.mode === 'net' ? 'VICTORIA' : s.j > 5 ? 'PROTOCOL COMPLETE' : 'STAGE ' + s.j + ' CLEARED';
     titleColor = win < 0 ? C_bolt : won ? C_p1 : C_cpu;
-    sub = 'SCORE ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'NEXT' : tch ? 'TAP TO CONTINUE' : 'PRESS START') : ' ');
+    sub = 'SCORE ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'NEXT' : pad ? 'PRESS START' : tch ? 'TAP TO CONTINUE' : 'PRESS START') : ' ');
   } else if (s.ph === 'name') {
     title = 'NEW RECORD';
     titleColor = C_bolt;
-    sub = 'SCORE ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\n' + (tch ? 'TAP: NEXT' : 'W/S: LETTER  U: NEXT');
+    sub = 'SCORE ' + s.z + '\n' + initials(s.ini).split('').map((ch, k) => (k === s.ip ? '[' + ch + ']' : ' ' + ch + ' ')).join(' ') + '\n' + (pad ? 'A: NEXT' : tch ? 'TAP: NEXT' : 'W/S: LETTER  U: NEXT');
   }
   if (title) {
     drawLabelSlab(g, W / 2 - 222, 112, 444, 52, titleColor, true);
@@ -3870,7 +3910,7 @@ const drawHud = (s, time) => {
   // Delay the wait banner so a turn that resolves in under 250 ms never flashes it.
   setT(ui.wait, play && s.wt && s.time.now - s.wtS > 250 ? s.wt : '');
   // Quit prompt overlays the wait banner slot when armed.
-  if (s.qu) setT(ui.wait, tch ? 'QUIT TO MENU?  TAP = YES   ↩ = NO' : 'QUIT TO MENU?  U = YES   I = NO');
+  if (s.qu) setT(ui.wait, pad ? 'QUIT TO MENU?  A = YES   B = NO' : tch ? 'QUIT TO MENU?  TAP = YES   ↩ = NO' : 'QUIT TO MENU?  U = YES   I = NO');
 };
 
 // Boot last: every helper above is initialised before Phaser can call create().

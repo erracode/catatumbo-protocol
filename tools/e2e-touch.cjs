@@ -82,6 +82,48 @@ const check = (name, cond, extra) => {
   const padShown = await page.locator('#touch-pad').isVisible();
   check('the touch pad is visible on a touch device', padShown);
 
+  // ---- 2b. Input legend overlay: inside #game-root, visible, and non-invasive ----
+  const legend = await page.evaluate(() => {
+    const l = document.getElementById('input-legend');
+    const r = document.getElementById('game-root');
+    if (!l || !r) return null;
+    const cs = getComputedStyle(l);
+    return {
+      inRoot: r.contains(l),
+      pe: cs.pointerEvents,
+      z: cs.zIndex,
+      visible: cs.display !== 'none' && cs.visibility !== 'hidden',
+      keys: l.querySelector('.input-legend__keys')?.textContent || '',
+    };
+  });
+  check('the input legend lives inside #game-root', !!legend && legend.inRoot);
+  check('the input legend is visible', !!legend && legend.visible, legend);
+  check('the input legend does not block taps', !!legend && legend.pe === 'none', legend && legend.pe);
+  check('the input legend lists the cabinet keys', !!legend && legend.keys.includes('WASD') && legend.keys.includes('ENTER'), legend && legend.keys);
+
+  // ---- 2c. Pad badge: hidden by default, lights up when a gamepad connects ----
+  const badgeBefore = await page.evaluate(() => {
+    const b = document.getElementById('pad-badge');
+    return b ? { hidden: b.hidden } : null;
+  });
+  check('the pad badge starts hidden', !!badgeBefore && badgeBefore.hidden === true, badgeBefore);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  const badgeAfter = await page.evaluate(() => {
+    const b = document.getElementById('pad-badge');
+    return b ? { hidden: b.hidden, text: b.textContent } : null;
+  });
+  check('the pad badge shows when a pad connects', !!badgeAfter && badgeAfter.hidden === false && badgeAfter.text.includes('PAD'), badgeAfter);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('gamepaddisconnected'));
+  });
+  const badgeOff = await page.evaluate(() => {
+    const b = document.getElementById('pad-badge');
+    return b ? { hidden: b.hidden } : null;
+  });
+  check('the pad badge hides when a pad disconnects', !!badgeOff && badgeOff.hidden === true, badgeOff);
+
   // ---- 3. Tap the 1P row: hover + confirm in one tap -> fight starts ----
   await tapAt(400, 322);
   const inPlay = await waitFor(async () => {
@@ -147,6 +189,24 @@ const check = (name, cond, extra) => {
     return st && st.ph === 'aim' ? st : null;
   });
   check('tapping the dial centre confirms the hovered action into aim', !!aim, aim && { ph: aim.ph, selA: aim.selA });
+
+  // ---- 9. scene.padOn tracks the gamepad connection (drives the pad-aware hints) ----
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  const padOnAfterConnect = await waitFor(async () => {
+    const st = await info();
+    return st && st.pad === true ? st : null;
+  });
+  check('scene.padOn flips true on gamepadconnected', !!padOnAfterConnect, padOnAfterConnect && padOnAfterConnect.pad);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('gamepaddisconnected'));
+  });
+  const padOnAfterDisconnect = await waitFor(async () => {
+    const st = await info();
+    return st && st.pad === false ? st : null;
+  });
+  check('scene.padOn flips false on gamepaddisconnected', !!padOnAfterDisconnect, padOnAfterDisconnect && padOnAfterDisconnect.pad);
 
   check('no fatal errors', errors.length === 0, errors.slice(0, 4));
 

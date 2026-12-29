@@ -14,7 +14,7 @@ const raw = fs.readFileSync(GAME_PATH, 'utf8')
 // --- fake Phaser ---
 let now = 0;
 const timers = [];
-const listeners = {};
+const winListeners = {};
 const uncaught = [];
 process.on('unhandledRejection', (e) => uncaught.push('unhandledRejection: ' + (e && e.message ? e.message : e)));
 process.on('uncaughtException', (e) => uncaught.push('uncaughtException: ' + (e && e.message ? e.message : e)));
@@ -131,11 +131,15 @@ const scene = {
 // simulate a connected pad (standard mapping: axes[0]=L/R, axes[1]=U/D, buttons).
 let fakePad = null;
 
+// window.addEventListener keeps ONE listener per key in this harness, and the game
+// registers several (keydown x2, keyup x2, blur, gamepadconnected...). Store arrays
+// so every registration survives and tests can fire all of them in order.
+
 const ctx = {
   console, Math, JSON, Object, Promise, Map, Set, setTimeout, clearTimeout, Date, Number, String, Array,
   navigator: { getGamepads: () => (fakePad ? [fakePad] : []) },
   window: {
-    addEventListener: (k, fn) => (listeners[k] = fn),
+    addEventListener: (k, fn) => { (winListeners[k] = winListeners[k] || []).push(fn); },
     removeEventListener() {},
     focus() {},
     localStorage: null,
@@ -147,7 +151,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(
-  raw + '\n;globalThis.__api = { create, update, config, BOOT, CpuController, resetMatch, MECHS, MECH_PALS, drawMap, newState, resolveClash, resolveTurn, resolveThrow, playEvents, pointerToArcade, dialCenter, screenPoint, toIso };',
+  raw + '\n;globalThis.__api = { create, update, config, BOOT, CpuController, resetMatch, MECHS, MECH_PALS, drawMap, newState, resolveClash, resolveTurn, resolveThrow, playEvents, pointerToArcade, dialCenter, screenPoint, toIso, drawHud };',
   ctx,
 );
 const S = ctx.__api; // lexical top-level consts are NOT global-object props; read them via the closing script
@@ -155,8 +159,8 @@ sceneDef = S.config.scene; // bootGame is never called here; grab the scene func
 const win = ctx.window; // the debug hooks are installed on the VM's window, not this module's
 
 const press = (key) => {
-  listeners.keydown({ key });
-  listeners.keyup({ key });
+  for (const fn of winListeners.keydown || []) fn({ key });
+  for (const fn of winListeners.keyup || []) fn({ key });
 };
 async function tick(ms) {
   now += ms;
@@ -392,6 +396,7 @@ const ok = (name, cond) => {
     fakePad = mkPad([0, 0], {});
     scene.__pollGamepad(); // press nothing: no edges, no holds
     check('idle pad produces no state', !scene.c.h.P1_1 && !scene.c.p.P1_1 && scene.c.n === 0);
+    check('poll sets scene.padOn when a pad is connected', scene.padOn === true);
     fakePad = mkPad([0, 0], { 0: true }); // A down
     scene.__pollGamepad();
     check('A press fires one edge', scene.c.h.P1_1 && scene.c.p.P1_1 && scene.c.n === 1);
@@ -408,9 +413,40 @@ const ok = (name, cond) => {
     scene.__pollGamepad();
     check('d-pad mirrors the stick codes', scene.c.h.P1_U && scene.c.h.P1_R && scene.c.h.P1_L === false);
     fakePad = null;
+    scene.__pollGamepad();
+    check('no pad clears scene.padOn', scene.padOn === false);
     return ok;
   })();
   ok('gamepad poll: edges fire once, holds and releases track state', padOk);
+
+  // Pad-aware HUD hints: with scene.padOn the hint copy switches to the pad labels.
+  const padHintsOk = (() => {
+    let ok = true;
+    const check = (name, cond) => { if (!cond) ok = false; else console.log('    ok   hints: ' + name); };
+    scene.padOn = true;
+    scene.touch = false;
+    scene.md = 'play';
+    scene.ph = 'aim';
+    scene.tl = false;
+    scene.wa = false;
+    if (!scene.sel) scene.sel = { a: 'sl', d: 'E', cur: null };
+    S.drawHud(scene, scene.time.now);
+    check('aim hint shows A/B when pad connected', scene.ui.hint.text.includes('A: CONFIRM') && scene.ui.hint.text.includes('B: BACK'));
+    scene.ph = 'clash';
+    S.drawHud(scene, scene.time.now);
+    check('clash copy shows A when pad connected', scene.ui.ph.text.includes('CLASH // A: CONFIRM'));
+    scene.ph = 'throw';
+    scene.wa = false;
+    S.drawHud(scene, scene.time.now);
+    check('throw hint shows A when pad connected', scene.ui.hint.text.includes('A: THROW'));
+    scene.padOn = false;
+    scene.touch = true;
+    scene.ph = 'aim';
+    S.drawHud(scene, scene.time.now);
+    check('touch copy returns when no pad', scene.ui.hint.text.includes('TAP: CONFIRM'));
+    return ok;
+  })();
+  ok('pad-aware HUD hints switch with scene.padOn', padHintsOk);
   // seat 1, so aiming from vw[0] would mirror the direction.
   // The assertion is DISCRIMINATING: the pointer is placed so that reading the quadrant
   // from seat 0 and from seat 1 yield different answers.
