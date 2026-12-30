@@ -41,6 +41,8 @@ function text(x, y, str) {
     setScale(sc) { t.scale = sc; return t; },
     setColor(c) { t.kc = c; return t; },
     setFontStyle() { return t; },
+    setFontSize(sz) { t.fontSize = sz; return t; },
+    setAlpha(a) { t.alpha = a; return t; },
     setPadding() { return t; },
     setText(v) { t.text = v; return t; },
     destroy() { t.dead = true; return t; },

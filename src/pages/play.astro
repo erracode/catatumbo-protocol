@@ -14,21 +14,9 @@ import Base from '../layouts/Base.astro';
     </div>
 
     <div id="game-root">
-      <!-- Touch pad: the cabinet codes a finger cannot produce. Shown on touch devices
-           and on small viewports (see the media query below), hidden on mouse-only desktops. -->
-      <div id="touch-pad" class="touch-pad" role="group" aria-label="Game controls">
-        <button type="button" id="touch-u" class="fs-btn touch-btn" aria-label="Move up" title="Move up">▲</button>
-        <button type="button" id="touch-d" class="fs-btn touch-btn" aria-label="Move down" title="Move down">▼</button>
-        <button type="button" id="touch-l" class="fs-btn touch-btn" aria-label="Move left" title="Move left">◀</button>
-        <button type="button" id="touch-r" class="fs-btn touch-btn" aria-label="Move right" title="Move right">▶</button>
-        <button type="button" id="touch-1" class="fs-btn touch-btn touch-btn--wide" aria-label="Confirm" title="Confirm">OK</button>
-        <button type="button" id="touch-2" class="fs-btn touch-btn touch-btn--wide" aria-label="Back" title="Back">BACK</button>
-        <button type="button" id="touch-3" class="fs-btn touch-btn touch-btn--wide" aria-label="Menu" title="Menu">≡</button>
-        <button type="button" id="touch-4" class="fs-btn touch-btn" aria-label="Quick action 4" title="Quick action 4">J</button>
-        <button type="button" id="touch-5" class="fs-btn touch-btn" aria-label="Quick action 5" title="Quick action 5">K</button>
-        <button type="button" id="touch-6" class="fs-btn touch-btn" aria-label="Quick action 6" title="Quick action 6">L</button>
-        <button type="button" id="touch-start" class="fs-btn touch-btn touch-btn--wide" aria-label="Start" title="Start">START</button>
-      </div>
+      <!-- The touch pad is drawn inside the canvas by the game itself (see PAD_BTNS in
+           game.js), not here: portal builds ship only the canvas, so on-screen controls
+           must not depend on this page's HTML. -->
       <button
         type="button"
         id="fs-toggle"
@@ -242,67 +230,9 @@ import Base from '../layouts/Base.astro';
     transition: opacity 150ms ease-out, color 150ms ease-out, filter 200ms ease-out,
       transform 120ms ease-out;
   }
-  /* The pad is ~3 rows tall on a narrow phone: keep the toggle clear of it. The pad
-     script publishes its real height as --pad-h so this never guesses. */
-  #game-root:has(.touch-pad.is-on) .fs-btn--ingame {
-    bottom: calc(var(--pad-h, 0px) + 14px);
-  }
   .fs-btn--ingame:hover,
   .fs-btn--ingame:focus-visible {
     opacity: 1;
-  }
-
-  /* Touch pad: the cabinet codes a finger cannot produce (BACK, MENU, QUICK actions,
-     START) plus the d-pad. The confirm tap is injected by the touch layer inside the
-     game; this overlay mirrors the keyboard layout on screen. Hidden on mouse-only
-     devices; shown on coarse pointers, on small viewports, or after the first touch
-     (page script toggles .is-on).
-     The container is deliberately loud: on a phone the pad is the whole control
-     surface, so it needs a readable frame against the dark board instead of floating
-     invisible buttons. */
-  .touch-pad {
-    position: absolute;
-    left: 6px;
-    right: 6px;
-    bottom: 6px;
-    z-index: 6;
-    display: none;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 7px;
-    padding: 7px 7px 8px;
-    background: rgba(5, 7, 10, 0.92);
-    border-top: 2px solid #00f0ff;
-    box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.55);
-  }
-  .touch-pad.is-on {
-    display: flex;
-  }
-  .touch-btn {
-    min-width: 58px;
-    min-height: 52px;
-    justify-content: center;
-    padding: 6px 10px;
-    font-size: 15px;
-    letter-spacing: 0.06em;
-    color: #00f0ff;
-    opacity: 1;
-    -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
-  }
-  .touch-btn::before {
-    background: #0d2a38;
-  }
-  .touch-btn--wide {
-    min-width: 74px;
-  }
-  .touch-btn:active {
-    color: #05070a;
-    transform: translateY(1px);
-  }
-  .touch-btn:active::before {
-    background: #00f0ff;
   }
 
   #game-root {
@@ -658,9 +588,6 @@ import Base from '../layouts/Base.astro';
     }
     if (fsIcon) fsIcon.textContent = active ? '⤢' : '⛶';
     gameRoot?.classList.toggle('is-fullscreen', active);
-    // Fullscreen changes the viewport, so the pad may re-wrap: refresh its height.
-    // publishPadHeight is a hoisted declaration, so calling it here is safe.
-    publishPadHeight();
   }
 
   async function toggleFullscreen() {
@@ -712,69 +639,11 @@ import Base from '../layouts/Base.astro';
 
   syncFullscreenUi();
 
-  // ---- Touch controls (no keyboard on phones) ----
-  // Taps on the board are handled inside the game and are two-step (first tap parks the
-  // finger, second confirms). The overlay mirrors the whole cabinet: d-pad (P1_U/D/L/R),
-  // confirm (P1_1), back (P1_2), menu (P1_3), quick actions (P1_4..6) and start (START1).
-  // Each button dispatches the exact window keys the keyboard layer reads (CABINET_KEYS),
-  // so the game stays on one input pipeline. They live inside #game-root so fullscreen
-  // keeps them.
-  const touchPad = document.getElementById('touch-pad');
-  // The pad sits in the bottom strip; the fullscreen toggle has to clear it. Publish the
-  // measured height as a CSS var instead of hardcoding rows that wrap differently per
-  // device width and orientation. Everything here reads the DOM lazily: a hoisted
-  // declaration may run before the `touchPad`/`gameRoot` bindings are initialised.
-  function publishPadHeight() {
-    const root = document.getElementById('game-root');
-    const pad = document.getElementById('touch-pad');
-    if (!root || !pad) return;
-    const h = pad.classList.contains('is-on') ? pad.getBoundingClientRect().height : 0;
-    root.style.setProperty('--pad-h', `${Math.round(h)}px`);
-  }
-  const showTouchPad = () => {
-    touchPad?.classList.add('is-on');
-    publishPadHeight();
-  };
-  // Coarse pointer (phone/tablet) OR a small viewport: portrait phones get the pad even
-  // when the browser reports a fine pointer (e.g. emulation, tablets with keyboards).
-  const isSmallViewport = () => window.matchMedia?.('(max-width: 768px)').matches === true;
-  if ((window.matchMedia?.('(pointer: coarse)').matches || isSmallViewport()) && touchPad) touchPad.classList.add('is-on');
-  window.addEventListener('touchstart', showTouchPad, { once: true, passive: true });
-  window.addEventListener('resize', () => {
-    if (isSmallViewport()) showTouchPad();
-    publishPadHeight();
-  });
-  // Rotating the phone flips between portrait and landscape: re-run the same decision so
-  // the pad cannot disappear (or stay hidden) after the viewport changes shape.
-  window.addEventListener('orientationchange', () => {
-    if (window.matchMedia?.('(pointer: coarse)').matches || isSmallViewport()) showTouchPad();
-    publishPadHeight();
-  });
-  publishPadHeight();
+  // ---- Touch controls ----
+  // The on-screen pad is drawn by the game inside the canvas (PAD_BTNS in game.js), so
+  // there is nothing to wire here: the canvas owns the buttons, their hit boxes and the
+  // held-key pipeline. This page only needs to keep the canvas full-bleed.
 
-  function wireTouchButton(id: string, key: string) {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    // A tap on a DOM button also synthesizes mouse/pointer events; stop them so the
-    // button never confirms a move on the canvas behind it.
-    for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) btn.addEventListener(ev, (e) => e.stopPropagation());
-    btn.addEventListener('click', () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
-      btn.blur();
-    });
-  }
-  wireTouchButton('touch-u', 'w');
-  wireTouchButton('touch-d', 's');
-  wireTouchButton('touch-l', 'a');
-  wireTouchButton('touch-r', 'd');
-  wireTouchButton('touch-1', 'u'); // confirm (keyboard shortcut for the second board tap)
-  wireTouchButton('touch-2', 'Escape'); // back (P1_2)
-  wireTouchButton('touch-3', 'o'); // menu (P1_3)
-  wireTouchButton('touch-4', 'j'); // quick action 4
-  wireTouchButton('touch-5', 'k'); // quick action 5
-  wireTouchButton('touch-6', 'l'); // quick action 6
-  wireTouchButton('touch-start', 'Enter'); // start (START1)
 
   // Pad badge: shows ● PAD while a gamepad is connected. Poll once at load and keep
   // in sync with gamepadconnected/gamepaddisconnected. A synthetic connect event (no

@@ -24,9 +24,9 @@ const check = (name, cond, extra) => {
 (async () => {
   const browser = await chromium.launch();
   const errors = [];
-  // Phone-shaped viewport with touch enabled: Phaser picks Device.input.touch from here and
-  // the page shows its touch overlay on (pointer: coarse).
-  const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  // Landscape phone: the game is played sideways (portrait shows the rotate card), so the
+  // board taps below need the orientation the pad and the board are actually laid out for.
+  const ctx = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
   const page = await ctx.newPage();
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('ReactDOM.render')) errors.push(m.text());
@@ -53,6 +53,8 @@ const check = (name, cond, extra) => {
   check('the canvas is on screen', !!box && box.width > 100 && box.height > 100, box);
   if (!box) { await browser.close(); process.exit(1); }
   const tapAt = (gx, gy) => page.touchscreen.tap(box.x + (gx / 800) * box.width, box.y + (gy / 600) * box.height);
+  // The OK button of the in-canvas pad, at its design-space centre (PAD_BTNS in game.js).
+  const tapPadOk = () => tapAt(674, 518);
   // Board taps are two-step: the first parks the finger on the target, the second
   // confirms it. Two separate taps (with a pause between) mirror what a player does.
   // A single `doubleTapAt` would be one gesture to the game: the second tap lands while
@@ -94,15 +96,15 @@ const check = (name, cond, extra) => {
   const afterTap = await info();
   check('the touch layer flags the scene as touch', !!afterTap && afterTap.touch === true, afterTap && afterTap.touch);
 
-  // ---- 2. Touch overlay: inside #game-root and visible on a coarse pointer ----
-  const padInRoot = await page.evaluate(() => {
-    const p = document.getElementById('touch-pad');
-    const r = document.getElementById('game-root');
-    return !!(p && r && r.contains(p));
-  });
-  check('the touch pad lives inside #game-root', padInRoot);
-  const padShown = await page.locator('#touch-pad').isVisible();
-  check('the touch pad is visible on a touch device', padShown);
+  // ---- 2. In-canvas pad: drawn by the game, not by the page ----
+  // The pad used to be page HTML (#touch-pad). It now lives inside the canvas so portal
+  // builds (itch.io etc.) get it too, which means the DOM must NOT contain it anymore.
+  const domPad = await page.evaluate(() => !!document.getElementById('touch-pad'));
+  check('the page HTML no longer carries the pad', domPad === false);
+  // A portrait phone shows the rotate card instead of a squeezed board.
+  const orient = await info();
+  check('a landscape phone is not portrait', !!orient && orient.portrait === false, orient && orient.portrait);
+  check('landscape draws the pad, not the rotate card', !!orient && orient.rotateCard === false, orient && orient.rotateCard);
 
   // ---- 2b. Input legend overlay: inside #game-root, visible, and non-invasive ----
   const legend = await page.evaluate(() => {
@@ -174,7 +176,7 @@ const check = (name, cond, extra) => {
   check('tapping a category plate twice opens its column', !!opened, opened && opened.mp);
 
   // ---- 6. BACK button (P1_2 via Escape): closes the column ----
-  await page.locator('#touch-2').tap();
+  await tapAt(590, 518);
   const closed = await waitFor(async () => {
     const st = await info();
     return st && st.mp.o === 0 ? st : null;
@@ -182,13 +184,13 @@ const check = (name, cond, extra) => {
   check('the BACK button closes the column', !!closed, closed && closed.mp);
 
   // ---- 7. MENU (P1_3 via O) arms the quit prompt; BACK cancels it ----
-  await page.locator('#touch-3').tap();
+  await tapAt(758, 518);
   const armed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 1 ? st : null;
   });
   check('the MENU button arms the quit prompt', !!armed, armed && { qu: armed.qu });
-  await page.locator('#touch-2').tap();
+  await tapAt(590, 518);
   const disarmed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 0 ? st : null;
@@ -213,7 +215,7 @@ const check = (name, cond, extra) => {
     // MOVE has no aim step: the commit locks the plan straight away, so the phase either
     // goes to `aim` (tile/dir actions) or resolves the turn.
     const before = await info();
-    await page.locator('#touch-1').tap();
+    await tapPadOk(page);
     const aim = await waitFor(async () => {
       const st = await info();
       return st && (st.ph === 'aim' || st.ph === 'locked' || st.ph === 'resolve') ? st : null;

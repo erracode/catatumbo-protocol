@@ -410,6 +410,18 @@ const createControls = (scene) => {
     if (!pointer.wasTouch) return;
     scene.touch = true; // last device wins: touch copy stays on
     scene.padSeen = scene.time.now; // a finger tap counts as pad activity for the badge
+    // In-canvas pad buttons are pressed through the same held map as a physical key, so
+    // they never reach the hover/confirm layer below: a press IS the action.
+    const btn = touchPadHit(pointer.x, pointer.y);
+    if (btn) {
+      scene.padDown = btn.c;
+      if (!padHeld[btn.c]) {
+        padHeld[btn.c] = true;
+        if (!controls.h[btn.c]) controls.p[btn.c] = true, controls.n++;
+        syncHeld(btn.c);
+      }
+      return;
+    }
     const target = tapTarget();
     // Re-tapping the same spot while the confirm edge from the previous tap is still
     // queued is a double tap on the target we already committed: ignore it, so a fast
@@ -428,6 +440,12 @@ const createControls = (scene) => {
   };
   const onTouchUp = (pointer) => {
     if (!pointer.wasTouch) return;
+    // Release the in-canvas pad button (if any) before the generic confirm cleanup.
+    if (scene.padDown) {
+      padHeld[scene.padDown] = false;
+      syncHeld(scene.padDown);
+      scene.padDown = null;
+    }
     padHeld.P1_1 = false;
     syncHeld('P1_1');
   };
@@ -1969,6 +1987,117 @@ const createAudio = (scene) => {
 
 // == SCENE ==
 
+// Touch devices get an extra strip under the play field for the in-canvas pad, so the
+// buttons never overlap the board. Desktop keeps the original 800x600 frame.
+// == IN-CANVAS TOUCH PAD ==
+// The pad is built from Phaser objects on the HUD camera, NOT from page HTML. Portal
+// builds (itch.io and friends) ship only the canvas, so a DOM pad simply does not
+// exist there; anything the player must press has to be drawn by the game.
+//
+// Layout follows the mobile fighting-game convention: the game is played in landscape,
+// and the virtual controls are translucent overlays in the bottom corners (d-pad on the
+// left, actions on the right), sitting on top of the board rather than stealing a band
+// from it. Portrait devices get a "rotate" card instead of a squeezed game.
+//
+// Coordinate note: the canvas is W design units wide and FIT scales it to the device
+// width, so one design unit is (deviceWidth / 800) CSS px. On a 844x390 landscape phone
+// the canvas lands at 520x390 (0.65x), so an 80-unit button is ~52 CSS px: above the
+// 44px touch minimum.
+const IS_TOUCH = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const IS_PORTRAIT = () =>
+  typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+
+const PAD_ARM = 80;
+const PAD_BTNS = [
+  // D-pad cross (movement), bottom-left corner.
+  { c: 'P1_U', l: '\u25B2', x: 118, y: 434, w: 86, h: 86, s: 24 },
+  { c: 'P1_D', l: '\u25BC', x: 118, y: 546, w: 86, h: 86, s: 24 },
+  { c: 'P1_L', l: '\u25C0', x: 56, y: 490, w: 86, h: 86, s: 24 },
+  { c: 'P1_R', l: '\u25B6', x: 180, y: 490, w: 86, h: 86, s: 24 },
+  // Action cluster, bottom-right: quick actions over confirm/back/menu.
+  { c: 'P1_4', l: 'J', x: 590, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
+  { c: 'P1_5', l: 'K', x: 674, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
+  { c: 'P1_6', l: 'L', x: 758, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
+  { c: 'P1_2', l: 'BACK', x: 590, y: 518, w: PAD_ARM, h: PAD_ARM, s: 13 },
+  { c: 'P1_1', l: 'OK', x: 674, y: 518, w: 92, h: 92, s: 25 },
+  { c: 'P1_3', l: 'MENU', x: 758, y: 518, w: PAD_ARM, h: PAD_ARM, s: 13 },
+  // Start sits above the cluster so the bottom centre stays free for the hint rail.
+  { c: 'START1', l: 'START', x: 674, y: 336, w: 150, h: 52, s: 14 },
+];
+
+// Design-space hit test: Phaser already maps DOM touches into canvas coordinates, so
+// the same numbers the renderer draws are the numbers the finger has to land on.
+const touchPadHit = (px, py) => {
+  if (px == null || py == null || !IS_TOUCH || IS_PORTRAIT()) return null;
+  for (let i = 0; i < PAD_BTNS.length; i++) {
+    const b = PAD_BTNS[i];
+    if (px >= b.x - b.w / 2 && px <= b.x + b.w / 2 && py >= b.y - b.h / 2 && py <= b.y + b.h / 2) return b;
+  }
+  return null;
+};
+
+const drawTouchPad = (s) => {
+  const g = s.ui.padG;
+  g.clear();
+  if (!s.touch || IS_PORTRAIT()) {
+    s.ui.padT.forEach((t) => setT(t, ''));
+    return;
+  }
+  PAD_BTNS.forEach((b, i) => {
+    const on = s.padDown === b.c;
+    const x = b.x - b.w / 2;
+    const y = b.y - b.h / 2;
+    // Translucent glass so the board reads through the overlay, inverting to solid cyan
+    // while held: the press has to be obvious under a thumb on a bright phone screen.
+    g.fS(on ? 0x00f0ff : 0x05131c, on ? 0.82 : 0.42);
+    g.fillRoundedRect(x, y, b.w, b.h, 12);
+    g.lS(b.c === 'P1_1' ? 3 : 2, on ? C_gold : 0x00f0ff, on ? 1 : 0.55);
+    g.strokeRoundedRect(x, y, b.w, b.h, 12);
+    const t = s.ui.padT[i];
+    t.setPosition(b.x, b.y);
+    t.setFontSize(b.s);
+    t.setAlpha(on ? 1 : 0.85);
+    tint(t, on ? 0x05070a : 0x00f0ff);
+    setT(t, b.l);
+  });
+  for (let i = PAD_BTNS.length; i < s.ui.padT.length; i++) setT(s.ui.padT[i], '');
+};
+
+// Portrait card: a mobile fighting game is played sideways, so a squeezed 4:3 board is
+// worse than asking for the rotation. Drawn in-canvas so portal builds get it too.
+const drawRotateCard = (s) => {
+  const g = s.ui.padG;
+  g.fS(0x02070c, 0.94);
+  g.fR(0, 0, W, H);
+  // Phone outline tipping from portrait to landscape.
+  g.lS(4, 0x00f0ff, 0.9);
+  g.strokeRoundedRect(W / 2 - 30, H / 2 - 92, 60, 100, 10);
+  g.lS(3, C_gold, 0.9);
+  g.beginPath();
+  g.arc(W / 2, H / 2 - 128, 22, 0.6, 5.4, false);
+  g.strokePath();
+  const arrow = [
+    { x: W / 2 + 16, y: H / 2 - 146 },
+    { x: W / 2 + 26, y: H / 2 - 132 },
+    { x: W / 2 + 8, y: H / 2 - 130 },
+  ];
+  g.fS(C_gold, 1);
+  g.fillPoints(arrow, true);
+  const labels = s.ui.padT;
+  labels.forEach((t, i) => {
+    t.setFontSize(i === 0 ? 26 : 14);
+    t.setAlpha(1);
+    tint(t, i === 0 ? C_gold : 0x00f0ff);
+    t.setPosition(W / 2, H / 2 + 40 + i * 30);
+  });
+  setT(labels[0], 'ROTATE YOUR DEVICE');
+  setT(labels[1], 'CATATUMBO PROTOCOL IS PLAYED IN LANDSCAPE');
+  setT(labels[2], 'TURN THE PHONE SIDEWAYS TO CONTINUE');
+  for (let i = 3; i < labels.length; i++) setT(labels[i], '');
+};
+
+// Desktop keeps the original 800x600 frame; the pad overlays the board, so no extra
+// canvas height is needed on any device.
 const config = {
   type: Phaser.AUTO,
   width: W,
@@ -2044,6 +2173,10 @@ const createUi = (scene) => {
     // Big italic turn clock, seconds plus small hundredths (Virtual-On style).
     tm: txt(scene, 690, 555, 40, hex(C_grid), 1).setFontStyle(BI).setPadding(16, 0),
     tc: txt(scene, 676, 545, 17, hex(C_grid), 0).setFontStyle(BI),
+    // In-canvas touch pad: one graphics layer plus a label pool. Depth above every other
+    // HUD element so the pads stay readable over the dial and the footer rail.
+    padG: scene.add.graphics().setDepth(12),
+    padT: Array.from({ length: 11 }, () => txt(scene, 0, 0, 14, '#00f0ff', 0.5).setDepth(13)),
   };
 };
 
@@ -2129,6 +2262,10 @@ function create() {
   this.tapArmedAt = ''; // pointer coords of the arming tap, so a new spot re-arms
   this.tapQueued = false; // confirm edge waiting for the next frame
   this.tapQueuedAt = '';
+  // In-canvas touch pad: which button the finger is currently holding (arcade code) or
+  // null. Held state drives both the highlight and the held map, so a pad button behaves
+  // exactly like a physical key (movement can be held, confirm is an edge).
+  this.padDown = null;
   // True when the last pointer device was a finger (or the device only has a coarse
   // pointer): switches hover hit boxes to finger-sized and the on-screen copy to touch.
   this.touch = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -2170,7 +2307,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, tapArmed: !!scene.tapArmed, pad: !!scene.padOn, padName: scene.padName || '', padSeen: scene.padSeen || 0, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, portrait: IS_PORTRAIT(), rotateCard: !!(scene.touch && IS_PORTRAIT()), tapArmed: !!scene.tapArmed, pad: !!scene.padOn, padName: scene.padName || '', padSeen: scene.padSeen || 0, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2338,6 +2475,7 @@ const resetMatch = (s, mode, next) => {
   s.tapArmedAt = '';
   s.tapQueued = false;
   s.tapQueuedAt = '';
+  s.padDown = null;
   s.wa = 0;
   if (mode === MD_ATTRACT) s.as = s.time.now;
   if (mode === MD_ATTRACT) s.stg = 0;
@@ -2493,6 +2631,9 @@ const pointerToArcade = (s) => {
   // Only touch pointers drive the hover layer: on desktop the cursor no longer
   // hijacks the menu (keyboard and gamepad own the stick codes instead).
   if (!ptr || !ptr.wasTouch) return;
+  // A finger on the in-canvas pad is a button press, not a board hover: let the pad own
+  // that region of the screen so tapping OK never also moves the aim cursor.
+  if (touchPadHit(ptr.x, ptr.y)) return;
   const px = ptr.x;
   const py = ptr.y;
   if (px == null || py == null) return;
@@ -3681,6 +3822,11 @@ const drawHud = (s, time) => {
   }
   setT(ui.ph, play ? ph : '');
   setT(ui.hint, hint);
+  // Drawn last so the pads sit on top of the dial, the footer rail and the quit banner.
+  // Portrait touch devices get the rotate card instead: a 4:3 board in a tall viewport
+  // is unplayable, and every mobile fighting game asks for landscape here.
+  if (s.touch && IS_PORTRAIT()) drawRotateCard(s);
+  else drawTouchPad(s);
 
   const items = [];
   if (play && aiming && s.ph === S_CHOOSE) {
