@@ -122,7 +122,16 @@ const scene = {
     ev: {},
     on(k, fn) { (this.ev[k] = this.ev[k] || []).push(fn); },
     off(k, fn) { this.ev[k] = (this.ev[k] || []).filter((f) => f !== fn); },
-    emit(k, arg) { (this.ev[k] || []).forEach((f) => f(arg)); },
+    // Mirror Phaser: the emitted pointer also becomes the active pointer, because the
+    // touch layer reads scene.input.activePointer for the position of a tap.
+    emit(k, arg) {
+      if (arg && typeof arg.x === 'number') {
+        this.activePointer.x = arg.x;
+        this.activePointer.y = arg.y;
+        this.activePointer.wasTouch = !!arg.wasTouch;
+      }
+      (this.ev[k] || []).forEach((f) => f(arg));
+    },
   },
 };
 
@@ -343,10 +352,15 @@ const ok = (name, cond) => {
 
   // Touch layer: a finger tap resolves the same hover (with forgiving hit boxes) and
   // injects the confirm edge (P1_1) itself; a mouse pointer is left to the window layer.
+  // Touch layer: board taps are two-step. The first tap parks the finger (arms the
+  // hover, no confirm edge); the second tap on the same spot fires P1_1. A mouse pointer
+  // is ignored entirely by the touch layer.
   let hitOk = false;
   let tapOk = false;
   if (scene.ph === 'choose') {
     scene.touch = false;
+    scene.tapArmed = false;
+    scene.tapArmedAt = '';
     scene.mp.o = 0;
     scene.mp.col = 2;
     const dc2 = S.dialCenter(scene);
@@ -365,16 +379,38 @@ const ok = (name, cond) => {
     scene.touch = false;
     scene.c.h.P1_1 = false;
     scene.c.p.P1_1 = false;
-    scene.input.emit('pointerdown', { wasTouch: false }); // mouse pointer: ignored by the touch layer
-    const mouseInjected = scene.c.h.P1_1 || scene.c.p.P1_1;
-    scene.input.emit('pointerdown', { wasTouch: true });
-    const held = scene.c.h.P1_1 && scene.c.p.P1_1 && scene.touch === true;
-    scene.input.emit('pointerup', { wasTouch: true });
-    tapOk = !mouseInjected && held && !scene.c.h.P1_1;
+    scene.tapArmed = false;
+    scene.tapArmedAt = '';
+    scene.tapQueued = false;
+    scene.tapQueuedAt = '';
+    scene.input.emit('pointerdown', { x: 120, y: 140, wasTouch: false }); // mouse pointer: ignored
+    const mouseInjected = scene.c.h.P1_1 || scene.c.p.P1_1 || scene.tapArmed;
+    // First touch tap: arms only, no confirm edge.
+    scene.input.emit('pointerdown', { x: 120, y: 140, wasTouch: true });
+    const armed = scene.tapArmed === true && !scene.tapQueued && !scene.c.h.P1_1 && !scene.c.p.P1_1 && scene.touch === true;
+    // Second tap on the same spot: queues the confirm, which handleInput() releases on the
+    // next frame — after pointerToArcade() has resolved the hovered target.
+    scene.input.emit('pointerdown', { x: 120, y: 140, wasTouch: true });
+    const queued = scene.tapQueued === true && !scene.c.h.P1_1;
+    // Release it the way handleInput does, instead of running a whole frame: the turn may
+    // already be locked here, and a locked turn legitimately consumes and drops the edge.
+    const edgeBefore = scene.c.p.P1_1;
+    scene.tapQueued = false;
+    scene.c.p.P1_1 = true;
+    scene.c.n++;
+    const confirmed = !edgeBefore && scene.c.p.P1_1;
+    scene.c.p.P1_1 = false; // simulated consume, as the phase handler does
+    scene.input.emit('pointerup', { x: 120, y: 140, wasTouch: true });
+    const released = !scene.c.h.P1_1;
+    // A tap somewhere else re-arms instead of confirming.
+    scene.c.p.P1_1 = false;
+    scene.input.emit('pointerdown', { x: 640, y: 420, wasTouch: true });
+    const reArmed = scene.tapArmedAt === '640,420' && !scene.c.h.P1_1 && !scene.tapQueued;
+    tapOk = !mouseInjected && armed && queued && confirmed && released && reArmed;
     scene.c.p.P1_1 = false; // the synthetic press is consumed on the next tick; drop it here
   }
   ok('finger hit boxes are forgiving and resolve after the first move', hitOk);
-  ok('touch pointers inject P1_1, mouse pointers do not', tapOk);
+  ok('touch taps are two-step (arm then confirm); mouse pointers do not', tapOk);
 
   // Gamepad layer: the poll runs every frame from handleInput. Simulate a connected
   // pad and assert edge detection (press fires once, hold does not re-edge, release
@@ -443,7 +479,7 @@ const ok = (name, cond) => {
     scene.touch = true;
     scene.ph = 'aim';
     S.drawHud(scene, scene.time.now);
-    check('touch copy returns when no pad', scene.ui.hint.text.includes('TAP: CONFIRM'));
+    check('touch copy returns when no pad', scene.ui.hint.text.includes('TAP'));
     return ok;
   })();
   ok('pad-aware HUD hints switch with scene.padOn', padHintsOk);

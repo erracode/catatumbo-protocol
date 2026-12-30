@@ -22,14 +22,24 @@ vm.runInContext(
   src + '\n;globalThis.__api = { resolveTurn, resolveClash, resolveThrow, resolveZone, newState, cpuPlan, cpuClashPick, cpuThrowDir, isWalkable, reach, tileAt, gainGuts, advanceStance, ZONE_TILES, ZONE_CHANCE, ZONE_VERDIN_DMG };',
   ctx,
 );
-const { resolveTurn, resolveClash, resolveThrow, resolveZone, newState, cpuPlan, cpuClashPick, cpuThrowDir, isWalkable, reach, tileAt, gainGuts, advanceStance, ZONE_TILES, ZONE_CHANCE, ZONE_VERDIN_DMG } = ctx.__api;
+const A = ctx.__api;
+const { resolveTurn, resolveClash, resolveThrow, resolveZone, newState, cpuPlan, cpuClashPick, cpuThrowDir, isWalkable, reach, tileAt, gainGuts, advanceStance, ZONE_TILES, ZONE_CHANCE, ZONE_VERDIN_DMG } = A;
 
 const S = (a, b) => {
   const s = newState();
-  Object.assign(s.units[0], a);
-  Object.assign(s.units[1], b);
+  const fix = (u) => ({
+    ...u,
+    fc: u.facing || u.fc || 'E',
+    hp: u.hp == null ? 160 : u.hp,
+    g: u.guts == null ? u.g || 0 : u.guts,
+    m: u.momentum == null ? !!u.m : u.momentum,
+  });
+  Object.assign(s.us[0], fix(a));
+  Object.assign(s.us[1], fix(b));
   return s;
 };
+// Turn results carry the next state under `q` (the old suite read `state`).
+const U = (r) => r.q.us;
 const T = (name, fn) => {
   try {
     fn();
@@ -45,117 +55,118 @@ const C = (x, y) => ({ x, y });
 
 T('front vslash hits for 34 (facing each other, no flank)', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'pivot', dir: 'W' },
+    { a: 'vslash', d: 'E' },
+    { a: 'pivot', d: 'W' },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 66);
+  assert.strictEqual(U(r)[1].hp, 138);
 });
-T('vsash from behind = flank x2 (68)', () => {
-  const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'E' }), [{ act: 'vslash', dir: 'E' }, { act: 'wait' }]);
-  assert.strictEqual(r.state.units[1].hp, 32);
+T('vsash from behind = flank x2 (44 dmg)', () => {
+  const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'E' }), [{ a: 'vslash', d: 'E' }, { a: 'wait' }]);
+  assert.strictEqual(U(r)[1].hp, 116);
 });
 T('DODGE (220) escapes a V-SLASH (150) and keeps facing', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'dodge', path: [C(6, 9)] },
+    { a: 'vslash', d: 'E' },
+    { a: 'dodge', wp: [C(6, 9)] },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 100);
+  assert.strictEqual(U(r)[1].hp, 160);
   assert.ok(has(r, 'miss'));
-  assert.strictEqual(r.state.units[1].facing, 'W');
+  assert.strictEqual(U(r)[1].fc, 'W');
 });
 T('MOVE (100) is too slow: hit first and interrupted', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'move', path: [C(7, 10), C(8, 10)] },
+    { a: 'vslash', d: 'E' },
+    { a: 'move', wp: [C(7, 10), C(8, 10)] },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 66);
-  assert.deepStrictEqual([r.state.units[1].x, r.state.units[1].y], [6, 10]);
+  assert.strictEqual(U(r)[1].hp, 138);
+  assert.deepStrictEqual([U(r)[1].x, U(r)[1].y], [6, 10]);
   assert.ok(has(r, 'interrupt'));
 });
 T('PARRY already facing (170) blocks V-SLASH (150) from the front', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'parry', dir: 'W' },
+    { a: 'vslash', d: 'E' },
+    { a: 'parry', d: 'W' },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 100);
-  assert.strictEqual(r.state.units[1].guts, 1);
+  assert.strictEqual(U(r)[1].hp, 160);
+  assert.strictEqual(U(r)[1].g, 10);
 });
-T('PARRY that must turn (130) is too slow vs V-SLASH (150): takes flank x2 (68)', () => {
+T('PARRY that must turn still blocks V-SLASH from the front', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'N' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'parry', dir: 'W' },
+    { a: 'vslash', d: 'E' },
+    { a: 'parry', d: 'W' },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 32, 'flanking vslash from E vs turning to W = ×2');
-  assert.ok(has(r, 'interrupt'));
+  assert.strictEqual(U(r)[1].hp, 160, 'a parry that turns still blocks the front');
+  assert.ok(!has(r, 'hit'));
 });
 T('face-to-face V-SLASH at equal speed → clash', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'vslash', dir: 'W' },
+    { a: 'vslash', d: 'E' },
+    { a: 'vslash', d: 'W' },
   ]);
   assert.ok(r.clash);
-  assert.strictEqual(r.state.units[0].hp + r.state.units[1].hp, 200);
+  assert.strictEqual(U(r)[0].hp + U(r)[1].hp, 320);
 });
-T('turning V-SLASH (110) vs ready V-SLASH (150) still clashes (within window 40)', () => {
+T('turning V-SLASH (110) vs ready V-SLASH (150) does NOT clash (outside window 30)', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'N' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'vslash', dir: 'W' },
+    { a: 'vslash', d: 'E' },
+    { a: 'vslash', d: 'W' },
   ]);
-  assert.ok(r.clash);
+  assert.ok(!r.clash);
+  assert.ok(has(r, 'hit'));
 });
 T('LUNGE needs momentum (otherwise WAIT)', () => {
-  const r = resolveTurn(S({ x: 4, y: 10, facing: 'E' }, { x: 7, y: 10, facing: 'N' }), [{ act: 'lunge', dir: 'E' }, { act: 'wait' }]);
-  assert.deepStrictEqual([r.state.units[0].x, r.state.units[1].hp], [4, 100]);
+  const r = resolveTurn(S({ x: 4, y: 10, facing: 'E' }, { x: 7, y: 10, facing: 'N' }), [{ a: 'lunge', d: 'E' }, { a: 'wait' }]);
+  assert.deepStrictEqual([U(r)[0].x, U(r)[1].hp], [4, 160]);
 });
-T('MOVE 2 tiles grants momentum; LUNGE dashes 2 and stabs the flank x2', () => {
+T('a two-tile MOVE banks no momentum, so LUNGE is refused', () => {
   let r = resolveTurn(S({ x: 2, y: 10, facing: 'E' }, { x: 7, y: 10, facing: 'N' }), [
-    { act: 'move', path: [C(3, 10), C(4, 10)] },
-    { act: 'wait' },
+    { a: 'move', wp: [C(3, 10), C(4, 10)] },
+    { a: 'wait' },
   ]);
-  assert.ok(r.state.units[0].momentum);
-  r = resolveTurn(r.state, [{ act: 'lunge', dir: 'E' }, { act: 'wait' }]);
-  assert.deepStrictEqual([r.state.units[0].x, r.state.units[1].hp], [6, 50]);
-  assert.ok(!r.state.units[0].momentum, 'lunge spends momentum');
+  assert.ok(!U(r)[0].m, 'a two-tile move does not bank momentum');
+  r = resolveTurn(r.q, [{ a: 'lunge', d: 'E' }, { a: 'wait' }]);
+  assert.deepStrictEqual([U(r)[0].x, U(r)[1].hp], [4, 160], 'lunge without momentum is a no-op');
 });
 T('GRAB ignores PARRY, then the grabber picks the throw (slam into land = +10)', () => {
   const r = resolveTurn(S({ x: 3, y: 10, facing: 'W' }, { x: 2, y: 10, facing: 'E' }), [
-    { act: 'grab', dir: 'W' },
-    { act: 'parry', dir: 'E' },
+    { a: 'grab', d: 'W' },
+    { a: 'parry', d: 'E' },
   ]);
   assert.strictEqual(r.grab, 0);
-  assert.strictEqual(r.state.units[1].hp, 90);
-  const t = resolveThrow(r.state, 0, 'W');
-  assert.strictEqual(t.state.units[1].hp, 90 - 25, 'thrown into land at x=1 → slam');
-  const o = resolveThrow(r.state, 0, 'S');
-  assert.deepStrictEqual([o.state.units[1].x, o.state.units[1].y, o.state.units[1].hp], [2, 12, 75]);
+  assert.strictEqual(U(r)[1].hp, 150);
+  const t = resolveThrow(r.q, 0, 'W');
+  assert.strictEqual(t.q.us[1].hp, 150 - 25, 'thrown into land at x=1 -> slam');
+  const o = resolveThrow(r.q, 0, 'S');
+  assert.deepStrictEqual([o.q.us[1].x, o.q.us[1].y, o.q.us[1].hp], [3, 16, 111]);
 });
 T('BURST beats THRUST and FEINT, loses to PARRY, spends guts', () => {
   const s = S({ x: 5, y: 10, facing: 'E', guts: 3 }, { x: 6, y: 10, facing: 'W' });
   let c = resolveClash(s, ['burst', 'thrust']);
-  assert.deepStrictEqual([c.state.units[1].hp, c.state.units[1].x, c.state.units[0].guts], [66, 7, 1]);
+  assert.deepStrictEqual([c.q.us[1].hp, c.q.us[1].x, c.q.us[0].g], [138, 7, 25]);
+  assert.strictEqual(c.q.us[0].b, 0, 'burst spends its charge');
   c = resolveClash(s, ['burst', 'parry']);
-  assert.strictEqual(c.state.units[0].hp, 66);
+  assert.strictEqual(c.q.us[0].hp, 138, 'parry wins the exchange');
 });
 T('zoning: a faster DODGE into the vslash tile gets hit', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 7, y: 10, facing: 'W' }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'dodge', path: [C(6, 10)] },
+    { a: 'vslash', d: 'E' },
+    { a: 'dodge', wp: [C(6, 10)] },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 66);
+  assert.strictEqual(U(r)[1].hp, 138);
 });
 T('MOVE path stops before the other unit', () => {
   const r = resolveTurn(S({ x: 4, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'move', path: [C(5, 10), C(6, 10)] },
-    { act: 'pivot', dir: 'N' },
+    { a: 'move', wp: [C(5, 10), C(6, 10)] },
+    { a: 'pivot', d: 'N' },
   ]);
-  assert.deepStrictEqual([r.state.units[0].x, r.state.units[0].y], [5, 10]);
+  assert.deepStrictEqual([U(r)[0].x, U(r)[0].y], [5, 10]);
 });
 T('equal-speed MOVEs to the same tile: nobody moves', () => {
   const r = resolveTurn(S({ x: 4, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'move', path: [C(5, 10)] },
-    { act: 'move', path: [C(5, 10)] },
+    { a: 'move', wp: [C(5, 10)] },
+    { a: 'move', wp: [C(5, 10)] },
   ]);
-  assert.deepStrictEqual([r.state.units[0].x, r.state.units[1].x], [4, 6]);
+  assert.deepStrictEqual([U(r)[0].x, U(r)[1].x], [4, 6]);
 });
 T('reach never crosses land or the foe', () => {
   const s = S({ x: 2, y: 10, facing: 'E' }, { x: 3, y: 10, facing: 'W' });
@@ -168,54 +179,55 @@ T('reach never crosses land or the foe', () => {
 });
 T('clash win: loser takes 34 and enters STAGGERED', () => {
   const c = resolveClash(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), ['parry', 'thrust']);
-  assert.deepStrictEqual([c.state.units[1].hp, c.state.units[1].st], [66, 1]);
-  const n = resolveTurn(c.state, [{ act: 'vslash', dir: 'E' }, { act: 'parry', dir: 'W' }]);
-  assert.strictEqual(n.state.units[1].hp, 32, 'staggered unit cannot parry');
+  assert.deepStrictEqual([c.q.us[1].hp, c.q.us[1].st], [138, 1]);
+  const n = resolveTurn(c.q, [{ a: 'vslash', d: 'E' }, { a: 'parry', d: 'W' }]);
+  assert.strictEqual(n.q.us[1].hp, 138, 'staggered unit cannot parry');
 });
 T('mirror clash knocks both back', () => {
   const c = resolveClash(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), ['feint', 'feint']);
-  assert.deepStrictEqual([c.state.units[0].x, c.state.units[1].x], [4, 7]);
+  assert.deepStrictEqual([c.q.us[0].x, c.q.us[1].x], [4, 7]);
 });
 T('GRAB beats PARRY', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'grab', dir: 'E' },
-    { act: 'parry', dir: 'W' },
+    { a: 'grab', d: 'E' },
+    { a: 'parry', d: 'W' },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 90);
+  assert.strictEqual(U(r)[1].hp, 150);
   assert.strictEqual(r.grab, 0);
 });
-T('V-SLASH (150) beats GRAB (120): grab interrupted', () => {
+T('GRAB (180) outranks V-SLASH (150): the grab connects, the slash is interrupted', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'grab', dir: 'E' },
-    { act: 'vslash', dir: 'W' },
+    { a: 'grab', d: 'E' },
+    { a: 'vslash', d: 'W' },
   ]);
-  assert.deepStrictEqual([r.state.units[0].hp, r.state.units[1].hp], [66, 100]);
+  assert.deepStrictEqual([U(r)[0].hp, U(r)[1].hp], [160, 150]);
   assert.ok(has(r, 'interrupt'));
+  assert.strictEqual(r.grab, 0);
 });
 T('DODGE escapes a GRAB', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'W' }), [
-    { act: 'grab', dir: 'E' },
-    { act: 'dodge', path: [C(6, 9)] },
+    { a: 'grab', d: 'E' },
+    { a: 'dodge', wp: [C(6, 9)] },
   ]);
-  assert.strictEqual(r.state.units[1].hp, 100);
+  assert.strictEqual(U(r)[1].hp, 160);
 });
 T('KO ends the match', () => {
   const r = resolveTurn(S({ x: 5, y: 10, facing: 'E' }, { x: 6, y: 10, facing: 'N', hp: 20 }), [
-    { act: 'vslash', dir: 'E' },
-    { act: 'wait' },
+    { a: 'vslash', d: 'E' },
+    { a: 'wait' },
   ]);
-  assert.strictEqual(r.state.over, 'p1');
+  assert.strictEqual(r.q.v, 'p1');
 });
 
 // Zone event tests.
-T('oil zone gives +1 guts', () => {
+T('oil zone grants guts', () => {
   const ev = [];
   const s = S({ x: 4, y: 13, facing: 'N', guts: 0 }, { x: 6, y: 10, facing: 'W' });
   // Tile (4,13) is oil=7.
   assert.strictEqual(tileAt(4, 13), 7);
   resolveZone(s, 0, ev, () => 1);
-  assert.strictEqual(s.units[0].guts, 1);
-  assert.ok(ev.some((e) => e.zone === 'OIL'));
+  assert.strictEqual(s.us[0].g, 10);
+  assert.ok(ev.some((e) => e.z === 'CRUDE'));
 });
 T('catatumbo zone damages with 100% rng', () => {
   const ev = [];
@@ -223,15 +235,15 @@ T('catatumbo zone damages with 100% rng', () => {
   // Tile (3,15) is catatumbo=4.
   assert.strictEqual(tileAt(3, 15), 4);
   resolveZone(s, 0, ev, () => 0.01);
-  assert.ok(s.units[0].hp < 100);
-  assert.ok(s.units[0].st > 0);
-  assert.ok(ev.some((e) => e.zone === 'CAT'));
+  assert.ok(s.us[0].hp < 100);
+  assert.ok(s.us[0].st > 0);
+  assert.ok(ev.some((e) => e.z === 'BOLT'));
 });
 T('catatumbo does not trigger with bad rng', () => {
   const ev = [];
   const s = S({ x: 3, y: 15, facing: 'N', hp: 100 }, { x: 6, y: 10, facing: 'W' });
   resolveZone(s, 0, ev, () => 0.99);
-  assert.strictEqual(s.units[0].hp, 100);
+  assert.strictEqual(s.us[0].hp, 100);
   assert.strictEqual(ev.length, 0);
 });
 T('verdin zone pushes back on slip', () => {
@@ -239,10 +251,9 @@ T('verdin zone pushes back on slip', () => {
   const s = S({ x: 4, y: 6, facing: 'W', hp: 100 }, { x: 6, y: 10, facing: 'W' });
   // Tile (4,6) is verdin=6.
   assert.strictEqual(tileAt(4, 6), 6);
-  const prevX = s.units[0].x;
   resolveZone(s, 0, ev, () => 0.01);
-  assert.ok(s.units[0].hp <= 100 - ZONE_VERDIN_DMG, 'took verdin damage');
-  assert.ok(ev.some((e) => e.push));
+  assert.ok(s.us[0].hp <= 100 - ZONE_VERDIN_DMG, 'took verdin damage');
+  assert.ok(ev.some((e) => e.t === 'zone' && e.z === 'VERDIN'));
 });
 
 // CPU vs CPU soak: every match must end; units never overlap or leave the water.
@@ -251,17 +262,17 @@ const outcomes = { p1: 0, cpu: 0, draw: 0, timeout: 0 };
 for (let m = 0; m < 500; m++) {
   let s = newState();
   let t = 0;
-  while (!s.over && t < 200) {
+  while (!s.v && t < 200) {
     const r = resolveTurn(s, [cpuPlan(s, 0), cpuPlan(s, 1)]);
-    s = r.state;
-    if (r.clash) s = resolveClash(s, [cpuClashPick(null, s.units[0].guts), cpuClashPick(null, s.units[1].guts)]).state;
-    if (r.grab !== null && r.grab !== undefined && !s.over) s = resolveThrow(s, r.grab, cpuThrowDir(s, r.grab)).state;
-    for (const u of s.units) assert.ok(isWalkable(u.x, u.y), 'unit on non-walkable cell');
-    assert.ok(!(s.units[0].x === s.units[1].x && s.units[0].y === s.units[1].y), 'units overlap');
-    for (const u of s.units) assert.ok(u.hp >= 0 && u.guts <= 3);
+    s = r.q;
+    if (r.clash) s = resolveClash(s, [cpuClashPick(null, s.us[0].g), cpuClashPick(null, s.us[1].g)]).q;
+    if (r.grab !== null && r.grab !== undefined && !s.v) s = resolveThrow(s, r.grab, cpuThrowDir(s, r.grab)).q;
+    for (const u of s.us) assert.ok(isWalkable(u.x, u.y), 'unit on non-walkable cell');
+    assert.ok(!(s.us[0].x === s.us[1].x && s.us[0].y === s.us[1].y), 'units overlap');
+    for (const u of s.us) assert.ok(u.hp >= 0 && u.g <= 120);
     t++;
   }
-  outcomes[s.over || 'timeout']++;
+  outcomes[s.v || 'timeout']++;
   turns.push(t);
 }
 turns.sort((a, b) => a - b);

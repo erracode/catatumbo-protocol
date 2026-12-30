@@ -7,7 +7,8 @@
     "dev": "astro dev",
     "build": "cross-env NODE_OPTIONS=--max-old-space-size=4096 astro build",
     "preview": "astro preview",
-    "test": "node tools/test-net.cjs"
+    "test": "node tools/test-net.cjs && node tools/test-rules.cjs",
+    "test:rules": "node tools/test-rules.cjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

@@ -378,20 +378,53 @@ const createControls = (scene) => {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
   // Grab keyboard focus at boot: the dev dashboard only forwards keys typed inside the game frame.
-  window.focus();
+  // Detect the common failure once, loudly, and let the rest of the scene boot anyway:
+  // the canvas is visible to the player even when a peripheral DOM widget misbehaves.
+  try {
+    window.focus();
+  } catch (err) {
+    console.warn('input focus unavailable:', err);
+  }
 
   // ---- On-screen gamepad layer ----
   // The DOM pad (see play.astro) dispatches real KeyboardEvents on window, so its
   // presses flow through the exact same key pipeline as a physical keyboard. The pad
   // tracks its own held map (padHeld) so a held pad button is not wiped by an unrelated
   // keyboard event; releases from the DOM clear padHeld before the merged state is read.
+  //
+  // Board taps are two-step. A single tap used to move the hover AND fire the confirm
+  // edge in the same frame, so the player "lost" a decision they never got to see:
+  // tapping a radial category both selected it and opened its column, tapping an aim
+  // tile both moved the cursor and locked the plan, tapping a mode row both picked it
+  // and started the fight. Now the first tap only parks the finger (hover), the second
+  // tap on the same target confirms, exactly like moving the stick then pressing A.
+  //
+  // The confirm edge is QUEUED and released on the next frame instead of inside the
+  // pointer handler: pointerdown fires before update() runs pointerToArcade(), so firing
+  // it inline would consume the press against the PREVIOUS hover position.
+  const tapTarget = () => {
+    const ptr = scene.input.activePointer;
+    return ptr ? ptr.x + ',' + ptr.y : '';
+  };
   const onTouchDown = (pointer) => {
     if (!pointer.wasTouch) return;
     scene.touch = true; // last device wins: touch copy stays on
-    if (!padHeld.P1_1 && !controls.h.P1_1) controls.p.P1_1 = true, controls.n++;
-    padHeld.P1_1 = true;
-    syncHeld('P1_1');
     scene.padSeen = scene.time.now; // a finger tap counts as pad activity for the badge
+    const target = tapTarget();
+    // Re-tapping the same spot while the confirm edge from the previous tap is still
+    // queued is a double tap on the target we already committed: ignore it, so a fast
+    // double tap does not read as "first tap of the next step".
+    if (scene.tapQueued && scene.tapQueuedAt === target) return;
+    if (!scene.tapArmed || scene.tapArmedAt !== target) {
+      // First tap (or a new spot): arm the hover. pointerToArcade() resolves the target
+      // later in this frame and plays the tick, so the player sees what they touched.
+      scene.tapArmed = true;
+      scene.tapArmedAt = target;
+      return;
+    }
+    // Second tap on the same spot: the player has seen the hover, so confirm next frame.
+    scene.tapQueued = true;
+    scene.tapQueuedAt = target;
   };
   const onTouchUp = (pointer) => {
     if (!pointer.wasTouch) return;
@@ -2090,6 +2123,12 @@ function create() {
   this.mj = [-1, -1]; // lobby: machine index chosen per seat (net mode)
   this.lPx = -1; // last pointer coords seen by pointerToArcade (hover only on movement)
   this.lPy = -1;
+  // Two-step board taps: the first tap arms (hover only), the second confirms one frame
+  // later, after pointerToArcade() has resolved the hovered target.
+  this.tapArmed = false;
+  this.tapArmedAt = ''; // pointer coords of the arming tap, so a new spot re-arms
+  this.tapQueued = false; // confirm edge waiting for the next frame
+  this.tapQueuedAt = '';
   // True when the last pointer device was a finger (or the device only has a coarse
   // pointer): switches hover hit boxes to finger-sized and the on-screen copy to touch.
   this.touch = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -2131,7 +2170,7 @@ function create() {
     window.__forcePlan = (plan) => {
       if (scene.ph === S_CHOOSE || scene.ph === S_AIM) lockP1(scene, plan || WAIT_PLAN);
     };
-    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, pad: !!scene.padOn, padName: scene.padName || '', padSeen: scene.padSeen || 0, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
+    window.__sceneInfo = () => ({ md: scene.md, ph: scene.ph, stg: scene.stg, qu: scene.qu, rt: scene.rt, hp: scene.q.us.map((u) => u.hp), us: scene.q.us.map((u) => ({ x: u.x, y: u.y, fc: u.fc })), mp: { col: scene.mp.col, row: scene.mp.row, o: scene.mp.o },     selA: scene.sel && scene.sel.a, chg: [scene.q.us[0].ry, scene.q.us[0].or, scene.q.us[0].cs, scene.q.us[0].g], dial: dialCenter(scene), pals: [MECH_PALS[0][1], MECH_PALS[1][1]], touch: !!scene.touch, tapArmed: !!scene.tapArmed, pad: !!scene.padOn, padName: scene.padName || '', padSeen: scene.padSeen || 0, intro: scene.ms != null && scene.time.now - scene.ms < INTRO_MS });
     // Reposition both mechas for deterministic grab/clash tests. Only in debug.
     window.__forceState = (units) => {
       units.forEach((u, i) => Object.assign(scene.q.us[i], u));
@@ -2293,6 +2332,12 @@ const resetMatch = (s, mode, next) => {
   // Reset the hover memory per turn so the first touch after a reset re-resolves.
   s.lPx = -1;
   s.lPy = -1;
+  // A new turn means a new target: the next tap arms the hover instead of confirming
+  // whatever the finger was resting on when the previous plan locked.
+  s.tapArmed = false;
+  s.tapArmedAt = '';
+  s.tapQueued = false;
+  s.tapQueuedAt = '';
   s.wa = 0;
   if (mode === MD_ATTRACT) s.as = s.time.now;
   if (mode === MD_ATTRACT) s.stg = 0;
@@ -2618,6 +2663,14 @@ const handleInput = (s, time) => {
   const c = s.c;
   if (s.__pollGamepad) s.__pollGamepad();
   pointerToArcade(s);
+  // Touch confirm arrives one frame late, AFTER the hover above resolved the target the
+  // finger touched. Releasing it here (and consuming it below, in the phase handlers)
+  // keeps the tap on the same edge-triggered path the keyboard and pad use.
+  if (s.tapQueued) {
+    s.tapQueued = false;
+    s.c.p.P1_1 = true;
+    s.c.n++;
+  }
   const start = () => consumePressed(c, 'START1') || consumePressed(c, 'P1_1');
 
   if (s.md === MD_ATTRACT) {
@@ -3449,6 +3502,12 @@ const drawWorld = (s, time, delta) => {
         g.sP([me, ...wp].map((c) => toIso(c.x, c.y)), false);
       }
       drawCell(g, sel.cur.x, sel.cur.y, C_white, 0.15 + 0.15 * blink, 1);
+      // Touch: a gold ring means the tap parked the cursor here, the next tap locks it.
+      if (s.touch && s.tapArmed) {
+        const c = toIso(sel.cur.x, sel.cur.y);
+        g.lS(3, C_gold, 0.9);
+        g.strokeEllipse(c.x, c.y, TW + 10, TH + 8);
+      }
     }
     if (s.ph === S_AIM && a.t === S_DIR) {
       if (sel.a !== 'pivot') {
@@ -3595,7 +3654,7 @@ const drawHud = (s, time) => {
     }
   } else if (play && aiming) {
     ph = 'AIM ' + ACTIONS[s.sel.a].n;
-    hint = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
+    hint = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: AIM   TAP AGAIN: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
   } else if (play && s.ph === S_CHOOSE && !canAct(me)) {
     ph = me.o ? 'OPEN' : ST_NAME[me.st];
     hint = 'NO ACTION';
@@ -3603,11 +3662,11 @@ const drawHud = (s, time) => {
     ph = 'ORDER LOCKED';
     hint = time > s.cRdy ? 'READY' : 'CPU ENCRYPTING...';
   } else if (play && s.ph === S_CLASH) {
-    ph = pad ? 'CLASH // A: CONFIRM' : tch ? 'CLASH // TAP: CONFIRM' : 'CLASH // U: CONFIRM';
+    ph = pad ? 'CLASH // A: CONFIRM' : tch ? 'CLASH // TAP TWICE: CONFIRM' : 'CLASH // U: CONFIRM';
     hint = 'PARRY>THRUST>FEINT>PARRY  BURST>THRUST/FEINT';
   } else if (play && s.ph === Q_THROW) {
     ph = 'CAUGHT // THROW';
-    hint = pad ? 'A: THROW' : tch ? 'TAP: THROW' : 'U: THROW';
+    hint = pad ? 'A: THROW' : tch ? 'TAP TWICE: THROW' : 'U: THROW';
   } else if (s.ph === Q_RESOLVE) ph = s.bn;
   if (play && !s.tl && s.wa) {
     ph = 'STAY HERE?';
@@ -3615,7 +3674,7 @@ const drawHud = (s, time) => {
   } else if (play && aiming) {
     const a = s.sel.a;
     hint = s.ph === S_CHOOSE
-      ? s.mp.o ? (pad ? 'A: PICK   B: BACK' : tch ? 'TAP: PICK   ↩: BACK' : 'U: PICK   I: BACK') : (pad ? 'A: VIEW OPTIONS' : tch ? 'TAP: VIEW OPTIONS' : 'U: VIEW OPTIONS')
+      ? s.mp.o ? (pad ? 'A: PICK   B: BACK' : tch ? 'TAP: PICK   TAP AGAIN: CONFIRM   ↩: BACK' : 'U: PICK   I: BACK') : (pad ? 'A: VIEW OPTIONS' : tch ? 'TAP: PICK   TAP AGAIN: OPEN' : 'U: VIEW OPTIONS')
       : STRIKE_ACTS.includes(a) ? 'RED = RANGE'
       : a === A_PARRY ? 'PARRY: FRONT'
       : a === S_GRAB ? 'SCENE = WEAPON' : hint;
@@ -3647,6 +3706,23 @@ const drawHud = (s, time) => {
         const a = 0.25 + (ri - (col.length - 1) / 2) * stepA;
         items.push({ kd: 'act', x: cx + side * M_cos(a) * 132, y: cy + M_sin(a) * 110, l: ACTIONS[act].n, n: s.mp.row === ri, o: !canUse(me, act) });
       });
+    }
+    // Touch feedback: the armed plate gets a gold bracket, so the player can see that
+    // the next tap confirms instead of just moving the highlight again.
+    if (s.touch && s.tapArmed) {
+      let ax = cx;
+      let ay = cy;
+      if (s.mp.o) {
+        const stepA = M_min(0.42, 2.5 / col.length);
+        const a = 0.25 + (s.mp.row - (col.length - 1) / 2) * stepA;
+        ax = cx + side * M_cos(a) * 132;
+        ay = cy + M_sin(a) * 110;
+      } else {
+        const p = [[-78, -128], [78, -128], [0, 128]][s.mp.col];
+        ax = cx + p[0];
+        ay = cy + p[1];
+      }
+      arc(ax, ay, 46, 0, 7, C_gold, 2, 0.75);
     }
   } else if (play && s.ph === S_CLASH) {
     const p = screenPoint(s, toIso((s.vw[0].gx + s.vw[1].gx) / 2, (s.vw[0].gy + s.vw[1].gy) / 2));
@@ -3742,13 +3818,13 @@ const drawHud = (s, time) => {
     crtGrid(g, C_grid);
     g.fS(C_grid, 1);
     g.fR(255, 45, 290, 19);
-    card = (pad ? 'STICK: MOVE AND PICK\nA: CONFIRM' : tch ? 'TAP: PICK AND CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
+    card = (pad ? 'STICK: MOVE AND PICK\nA: CONFIRM' : tch ? 'TAP: PICK\nTAP AGAIN: CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
     big = 'CATATUMBO';
     big2 = 'PROTOCOL';
     tint(ui.big, C_gold);
     ui.big.setY(122).setScale(1);
     ui.big2.setPosition(W / 2, 184);
-    press = blinkOn ? (pad ? 'PRESS START' : tch ? 'TAP THE SCREEN' : 'PRESS START') : '';
+    press = blinkOn ? (pad ? 'PRESS START' : tch ? 'TAP TWICE TO START' : 'PRESS START') : '';
   } else if (!play && s.stg === 1) {
     // Mode select: the demo is frozen behind a full CRT plate.
     g.fS(0x01060a, 0.96);
@@ -3777,7 +3853,7 @@ const drawHud = (s, time) => {
       tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
       ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
+    card = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: PICK   TAP AGAIN: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
     ui.card.setY(478);
     if (s.netNo > time) {
       card = 'ONLINE UNAVAILABLE';
@@ -3849,7 +3925,7 @@ const drawHud = (s, time) => {
     const oppJoined = l && l['seat-' + (1 - my)] && l['seat-' + (1 - my)].joined;
     if (both) card = 'PREPARING BATTLE...';
     else if (!oppJoined) card = blinkOn ? 'SHARE THE LINK TO INVITE' : '';
-    else card = pad ? 'A: PICK AND READY   X: NAME   B: EXIT' : tch ? 'TAP: PICK AND READY   ≡: NAME   ↩: EXIT' : 'A/D: MACHINE   U: READY   O: NAME   I: EXIT';
+    else card = pad ? 'A: PICK AND READY   X: NAME   B: EXIT' : tch ? 'TAP TWICE: READY   ≡: NAME   ↩: EXIT' : 'A/D: MACHINE   U: READY   O: NAME   I: EXIT';
     ui.card.setY(505);
     tint(ui.card, both ? C_gold : C_grid);
     tint(ui.press, C_gold);
@@ -3920,7 +3996,7 @@ const drawHud = (s, time) => {
     const won = win === (BOOT.mode === 'net' ? BOOT.myIndex : 0);
     title = win < 0 ? 'DRAW' : !won ? 'DEFEAT' : BOOT.mode === 'net' ? 'VICTORIA' : s.j > 5 ? 'PROTOCOL COMPLETE' : 'STAGE ' + s.j + ' CLEARED';
     titleColor = win < 0 ? C_bolt : won ? C_p1 : C_cpu;
-    sub = 'SCORE ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'NEXT' : pad ? 'PRESS START' : tch ? 'TAP TO CONTINUE' : 'PRESS START') : ' ');
+    sub = 'SCORE ' + s.z + '\n' + (time > s.phS + ATTRACT_OVER_MS && blinkOn ? (won && s.j < 6 && BOOT.mode !== 'net' ? 'NEXT' : pad ? 'PRESS START' : tch ? 'TAP TWICE TO CONTINUE' : 'PRESS START') : ' ');
   } else if (s.ph === 'name') {
     title = 'NEW RECORD';
     titleColor = C_bolt;
@@ -3946,7 +4022,7 @@ const drawHud = (s, time) => {
   // Delay the wait banner so a turn that resolves in under 250 ms never flashes it.
   setT(ui.wait, play && s.wt && s.time.now - s.wtS > 250 ? s.wt : '');
   // Quit prompt overlays the wait banner slot when armed.
-  if (s.qu) setT(ui.wait, pad ? 'QUIT TO MENU?  A = YES   B = NO' : tch ? 'QUIT TO MENU?  TAP = YES   ↩ = NO' : 'QUIT TO MENU?  U = YES   I = NO');
+  if (s.qu) setT(ui.wait, pad ? 'QUIT TO MENU?  A = YES   B = NO' : tch ? 'QUIT TO MENU?  TAP TWICE = YES   ↩ = NO' : 'QUIT TO MENU?  U = YES   I = NO');
 };
 
 // Boot last: every helper above is initialised before Phaser can call create().

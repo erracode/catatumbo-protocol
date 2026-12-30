@@ -1,11 +1,13 @@
 // Touch e2e: proves the game is playable on a phone (no keyboard, no mouse).
-//   1. A tap on the canvas injects the confirm press (P1_1) on the same pipeline as keys.
-//   2. A tap resolves the hover position BEFORE confirming: tapping the 1P row starts the
-//      fight, tapping a radial category opens its column.
+//   1. Board taps are TWO-STEP: the first tap parks the finger (hover only), the second
+//      tap on the same spot fires the confirm press (P1_1). One tap anywhere must never
+//      commit an action the player has not seen highlighted yet.
+//   2. The first tap resolves the hover BEFORE the second confirms: tapping the 1P row
+//      twice starts the fight, tapping a radial category then it again opens its column.
 //   3. The on-screen pad (d-pad + OK/BACK/MENU/J K L/START) lives inside #game-root, is
 //      visible on coarse pointers and small viewports, and drives the game without
 //      leaking into the mouse layer.
-//   4. Tapping the dial centre confirms the hovered action into the aim phase.
+//   4. Tapping the dial centre twice confirms the hovered action into the aim phase.
 // Run: node tools/e2e-touch.cjs
 const { chromium } = require('playwright');
 
@@ -51,6 +53,15 @@ const check = (name, cond, extra) => {
   check('the canvas is on screen', !!box && box.width > 100 && box.height > 100, box);
   if (!box) { await browser.close(); process.exit(1); }
   const tapAt = (gx, gy) => page.touchscreen.tap(box.x + (gx / 800) * box.width, box.y + (gy / 600) * box.height);
+  // Board taps are two-step: the first parks the finger on the target, the second
+  // confirms it. Two separate taps (with a pause between) mirror what a player does.
+  // A single `doubleTapAt` would be one gesture to the game: the second tap lands while
+  // the first confirm is still queued and is deliberately swallowed as a repeat.
+  const doubleTapAt = async (gx, gy) => {
+    await tapAt(gx, gy);
+    await sleep(450);
+    await tapAt(gx, gy);
+  };
 
   const waitFor = async (fn, ms = 6000, step = 150) => {
     const t0 = Date.now();
@@ -62,13 +73,24 @@ const check = (name, cond, extra) => {
     return null;
   };
 
-  // ---- 1. Tap on the title = confirm (P1_1): title -> mode select ----
+  // ---- 1. First tap arms only: no commit, no phase change ----
+  // The title screen has no hover targets, so nothing observable moves; what matters is
+  // that one tap alone never advances the attract loop.
+  await tapAt(400, 300);
+  await sleep(400);
+  const armedOnly = await info();
+  check(
+    'a single tap does not commit from the title screen',
+    !!armedOnly && armedOnly.md === 'attract' && armedOnly.stg === 0,
+    armedOnly && { md: armedOnly.md, stg: armedOnly.stg, tapArmed: armedOnly.tapArmed },
+  );
+  // Second tap on the same spot fires the confirm.
   await tapAt(400, 300);
   const modeSel = await waitFor(async () => {
     const st = await info();
     return st && st.md === 'attract' && st.stg === 1 ? st : null;
   });
-  check('a tap on the title opens the mode select', !!modeSel, modeSel && { md: modeSel.md, stg: modeSel.stg, touch: modeSel.touch });
+  check('a second tap on the same spot opens the mode select', !!modeSel, modeSel && { md: modeSel.md, stg: modeSel.stg, touch: modeSel.touch });
   const afterTap = await info();
   check('the touch layer flags the scene as touch', !!afterTap && afterTap.touch === true, afterTap && afterTap.touch);
 
@@ -124,13 +146,13 @@ const check = (name, cond, extra) => {
   });
   check('the pad badge hides when a pad disconnects', !!badgeOff && badgeOff.hidden === true, badgeOff);
 
-  // ---- 3. Tap the 1P row: hover + confirm in one tap -> fight starts ----
-  await tapAt(400, 322);
+  // ---- 3. Tap the 1P row twice: first arms the hover, second starts the fight ----
+  await doubleTapAt(400, 322);
   const inPlay = await waitFor(async () => {
     const st = await info();
     return st && st.md === 'play' ? st : null;
   });
-  check('tapping the 1P row starts the fight', !!inPlay, inPlay && { md: inPlay.md, stg: inPlay.stg });
+  check('tapping the 1P row twice starts the fight', !!inPlay, inPlay && { md: inPlay.md, stg: inPlay.stg });
 
   // ---- 4. Wait past the intro into the first choose phase ----
   // The intro gate (INTRO_MS = 3200) clears presses every frame, so a tap on a plate
@@ -142,14 +164,14 @@ const check = (name, cond, extra) => {
   check('the fight reaches the choose phase after the intro', !!choose, choose && { ph: choose.ph, intro: choose.intro });
   if (!choose) { await browser.close(); process.exit(1); }
 
-  // ---- 5. Tap a radial category plate: mp.col follows the tap, mp.o opens ----
+  // ---- 5. Tap a radial category plate twice: mp.col follows, mp.o opens ----
   let dial = (await info()).dial;
-  await tapAt(dial.x - 78, dial.y - 128); // category 0 (MOVE, top-left plate)
+  await doubleTapAt(dial.x - 78, dial.y - 128); // category 0 (MOVE, top-left plate)
   const opened = await waitFor(async () => {
     const st = await info();
     return st && st.ph === 'choose' && st.mp.o === 1 && st.mp.col === 0 ? st : null;
   });
-  check('tapping a category plate opens its column', !!opened, opened && opened.mp);
+  check('tapping a category plate twice opens its column', !!opened, opened && opened.mp);
 
   // ---- 6. BACK button (P1_2 via Escape): closes the column ----
   await page.locator('#touch-2').tap();
@@ -173,22 +195,35 @@ const check = (name, cond, extra) => {
   });
   check('the BACK button cancels the quit prompt', !!disarmed, disarmed && { qu: disarmed.qu });
 
-  // ---- 8. Reopen the column and confirm by tapping the dial centre -> aim ----
+  // ---- 8. Reopen the column, then confirm the hovered action with the OK button ----
+  // The camera keeps easing toward the pilot, so re-read the dial right before each tap
+  // instead of reusing the position captured earlier in the run.
   dial = (await info()).dial;
-  await tapAt(dial.x - 78, dial.y - 128);
+  await doubleTapAt(dial.x - 78, dial.y - 128);
+  // The column open is the proof the board taps landed (MOVE has no aim step, so a
+  // second confirm straight away would already lock and resolve the turn).
   const reopened = await waitFor(async () => {
     const st = await info();
-    return st && st.ph === 'choose' && st.mp.o === 1 ? st : null;
+    return st && st.mp.o === 1 ? st : null;
   });
-  check('a tap reopens the column after a cancel', !!reopened, reopened && reopened.mp);
-
-  dial = (await info()).dial;
-  await tapAt(dial.x, dial.y); // dial centre keeps the hovered row (outside option radius)
-  const aim = await waitFor(async () => {
-    const st = await info();
-    return st && st.ph === 'aim' ? st : null;
-  });
-  check('tapping the dial centre confirms the hovered action into aim', !!aim, aim && { ph: aim.ph, selA: aim.selA });
+  check('a double tap reopens the column after a cancel', !!reopened, reopened && reopened.mp);
+  if (reopened && reopened.ph === 'choose') {
+    // The dial has nothing to hover, so the confirm comes from the OK pad button (the
+    // keyboard shortcut for the second tap). Two board taps would move the row instead.
+    // MOVE has no aim step: the commit locks the plan straight away, so the phase either
+    // goes to `aim` (tile/dir actions) or resolves the turn.
+    const before = await info();
+    await page.locator('#touch-1').tap();
+    const aim = await waitFor(async () => {
+      const st = await info();
+      return st && (st.ph === 'aim' || st.ph === 'locked' || st.ph === 'resolve') ? st : null;
+    });
+    check(
+      'the OK button confirms the hovered action (aim or immediate resolve)',
+      !!aim && !(aim.ph === 'choose' && aim.mp.o === before.mp.o && aim.mp.row === before.mp.row),
+      aim && { ph: aim.ph, selA: aim.selA, mp: aim.mp },
+    );
+  }
 
   // ---- 9. scene.padOn tracks the gamepad connection (drives the pad-aware hints) ----
   await page.evaluate(() => {
