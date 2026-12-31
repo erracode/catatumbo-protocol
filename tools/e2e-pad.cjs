@@ -1,6 +1,8 @@
 // End-to-end: the in-canvas pad must drive a real match on a landscape phone.
 const { chromium } = require('playwright');
 const BASE = process.env.BASE_URL || 'http://localhost:4413';
+// Mirrors PAD_ARM in game.js: the smallest button on the pad, in design units.
+const PAD_ARM_DESIGN = 88;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const check = (ok, msg, extra) => {
@@ -38,18 +40,18 @@ const check = (ok, msg, extra) => {
     await sleep(wait);
   };
 
-  const px = (80 * rect.w) / 800;
+  const px = (PAD_ARM_DESIGN * rect.w) / 800;
   check(px >= 44, `touch targets >= 44 CSS px`, `${px.toFixed(1)}px`);
 
   const s0 = await st();
   check(s0.touch === true, 'device is detected as touch');
   check(s0.md === 'attract' && s0.stg === 0, 'starts on the title', `${s0.md}/${s0.stg}`);
 
-  await tap(674, 518); // OK
+  await tap(642, 550); // OK
   const s1 = await st();
   check(s1.stg === 1, 'OK opens mode select', `stg=${s1.stg}`);
 
-  await tap(674, 518); // OK again: pick 1P vs CPU
+  await tap(642, 550); // OK again: pick 1P vs CPU
   await sleep(900);
   const s2 = await st();
   check(s2.md === 'play', 'OK starts the match', `md=${s2.md}`);
@@ -62,36 +64,29 @@ const check = (ok, msg, extra) => {
   const ready = await st();
   check(ready.intro === false, 'stage intro finished', `ph=${ready.ph}`);
 
-  // In S_CHOOSE with the column closed, U/L and R/D switch CATEGORY (not row), and OK
-  // opens the highlighted column. Then U/D walks the rows and OK aims.
-  const before = await st();
-  await tap(180, 490, 600); // d-pad right -> next category
-  const after = await st();
-  check(
-    after.mp.col !== before.mp.col,
-    'd-pad changes the radial menu category',
-    `col ${before.mp.col} -> ${after.mp.col}`,
-  );
+  // The pad only ships confirm/back/menu, so the radial menu is driven by the board:
+  // a tap on a category plate arms it, the OK button opens the column. There is no
+  // d-pad to walk the rows any more, and that is deliberate.
+  const dial = ready.dial;
+  await tap(dial.x - 78, dial.y - 128, 600); // category 0 plate
+  const armedCat = await st();
+  check(armedCat.mp.col === 0, 'board tap picks the radial category', `col=${armedCat.mp.col}`);
 
-  await tap(674, 518, 800); // OK opens the column
+  await tap(642, 550, 800); // OK opens the column
   const opened = await st();
   check(!!opened.mp.o === true, 'OK opens the action column', `o=${opened.mp.o}`);
 
-  await tap(118, 434, 700); // d-pad up walks the row
-  const rowed = await st();
-  check(
-    rowed.mp.row !== opened.mp.row || rowed.selA !== opened.selA,
-    'd-pad moves inside the column',
-    `row ${opened.mp.row} -> ${rowed.mp.row}`,
-  );
+  await tap(536, 550, 600); // BACK closes it again
+  const closed = await st();
+  check(!!closed.mp.o === false, 'BACK closes the action column', `o=${closed.mp.o}`);
 
-  await tap(674, 518, 900); // OK confirms -> aim
-  const s3 = await st();
-  check(
-    ['aim', 'locked', 'resolve'].includes(s3.ph),
-    'OK confirms the selected action',
-    `ph=${s3.ph}`,
-  );
+  await tap(748, 550, 600); // MENU arms the quit prompt
+  const armed = await st();
+  check(armed.qu === 1, 'MENU arms the quit prompt', `qu=${armed.qu}`);
+
+  await tap(536, 550, 600); // BACK cancels it
+  const disarmed = await st();
+  check(disarmed.qu === 0, 'BACK cancels the quit prompt', `qu=${disarmed.qu}`);
 
   check(errs.length === 0, 'no page errors', errs.join(' | ') || 'none');
   await ctx.close();

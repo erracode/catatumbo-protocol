@@ -54,7 +54,7 @@ const check = (name, cond, extra) => {
   if (!box) { await browser.close(); process.exit(1); }
   const tapAt = (gx, gy) => page.touchscreen.tap(box.x + (gx / 800) * box.width, box.y + (gy / 600) * box.height);
   // The OK button of the in-canvas pad, at its design-space centre (PAD_BTNS in game.js).
-  const tapPadOk = () => tapAt(674, 518);
+  const tapPadOk = () => tapAt(642, 550);
   // Board taps are two-step: the first parks the finger on the target, the second
   // confirms it. Two separate taps (with a pause between) mirror what a player does.
   // A single `doubleTapAt` would be one gesture to the game: the second tap lands while
@@ -117,13 +117,22 @@ const check = (name, cond, extra) => {
       pe: cs.pointerEvents,
       z: cs.zIndex,
       visible: cs.display !== 'none' && cs.visibility !== 'hidden',
-      keys: l.querySelector('.input-legend__keys')?.textContent || '',
+      // Only one legend is displayed per input model: read the rendered one, not the
+      // first match (the keyboard variant is display:none under pointer:coarse).
+      keys: [...l.querySelectorAll('.input-legend__keys')]
+        .filter((e) => getComputedStyle(e).display !== 'none')
+        .map((e) => e.textContent.trim())
+        .join(' ') || '',
     };
   });
   check('the input legend lives inside #game-root', !!legend && legend.inRoot);
   check('the input legend is visible', !!legend && legend.visible, legend);
   check('the input legend does not block taps', !!legend && legend.pe === 'none', legend && legend.pe);
-  check('the input legend lists the cabinet keys', !!legend && legend.keys.includes('MOVE') && legend.keys.includes('OK'), legend && legend.keys);
+  check(
+    'the input legend shows pad names, not cabinet keys, on touch',
+    !!legend && legend.keys.includes('A CONFIRM') && legend.keys.includes('B BACK') && !legend.keys.includes('J K L') && !legend.keys.includes('START'),
+    legend && legend.keys,
+  );
 
   // ---- 2c. Pad badge: hidden by default, lights up when a gamepad connects ----
   const badgeBefore = await page.evaluate(() => {
@@ -176,7 +185,7 @@ const check = (name, cond, extra) => {
   check('tapping a category plate twice opens its column', !!opened, opened && opened.mp);
 
   // ---- 6. BACK button (P1_2 via Escape): closes the column ----
-  await tapAt(590, 518);
+  await tapAt(536, 550);
   const closed = await waitFor(async () => {
     const st = await info();
     return st && st.mp.o === 0 ? st : null;
@@ -184,13 +193,13 @@ const check = (name, cond, extra) => {
   check('the BACK button closes the column', !!closed, closed && closed.mp);
 
   // ---- 7. MENU (P1_3 via O) arms the quit prompt; BACK cancels it ----
-  await tapAt(758, 518);
+  await tapAt(748, 550);
   const armed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 1 ? st : null;
   });
   check('the MENU button arms the quit prompt', !!armed, armed && { qu: armed.qu });
-  await tapAt(590, 518);
+  await tapAt(536, 550);
   const disarmed = await waitFor(async () => {
     const st = await info();
     return st && st.qu === 0 ? st : null;

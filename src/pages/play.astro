@@ -28,7 +28,8 @@ import Base from '../layouts/Base.astro';
         <span class="fs-icon" aria-hidden="true">⛶</span>
       </button>
       <div id="input-legend" class="input-legend" role="note" aria-label="Controls legend">
-        <span class="input-legend__keys mono-font">▲▼◀▶ MOVE · OK CONFIRM · BACK · ≡ MENU · J K L · START</span>
+        <span class="input-legend__keys input-legend__keys--kb mono-font">WASD MOVE · U CONFIRM · I BACK · O MENU</span>
+        <span class="input-legend__keys input-legend__keys--touch mono-font">TAP MOVE · A CONFIRM · B BACK · MENU</span>
         <span id="pad-badge" class="input-legend__pad mono-font" hidden>● PAD</span>
       </div>
     </div>
@@ -285,6 +286,19 @@ import Base from '../layouts/Base.astro';
   }
   .input-legend__pad[hidden] {
     display: none;
+  }
+  /* One legend per input model: keyboard codes on a desk, the pad names on a phone.
+     Showing both made the strip read like a cabinet wiring list on mobile. */
+  .input-legend__keys--touch {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    .input-legend__keys--kb {
+      display: none;
+    }
+    .input-legend__keys--touch {
+      display: inline;
+    }
   }
   /* Phones: keep the legend readable and let it wrap instead of ellipsizing. */
   @media (max-width: 640px) {

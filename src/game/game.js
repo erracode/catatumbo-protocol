@@ -2007,22 +2007,25 @@ const IS_TOUCH = !!(typeof window !== 'undefined' && window.matchMedia && window
 const IS_PORTRAIT = () =>
   typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
 
-const PAD_ARM = 80;
+// The game is turn-based and the board is already direct-touch: tapping a radial
+// category picks it, tapping a reachable cell aims there, tapping a clash card picks it.
+// So the pad only needs the three cabinet codes a finger cannot produce on the board:
+// confirm, back and menu. J/K/L were never consumed by the rules and START duplicates
+// P1_1 (see start()), so both were dead weight taking up the screen.
+// The three buttons own a reserved strip along the bottom of the frame, not a floating
+// corner: the radial dial reaches x 63..737 / y 96..528, so any button drawn over the
+// board would fight the aim. PAD_STRIP_TOP is therefore also the touch-only ceiling for
+// dialCenter, which keeps the whole dial above the buttons at every zoom level.
+const PAD_ARM = 88;
+const PAD_STRIP_TOP = 498;
+const PAD_CY = 550;
 const PAD_BTNS = [
-  // D-pad cross (movement), bottom-left corner.
-  { c: 'P1_U', l: '\u25B2', x: 118, y: 434, w: 86, h: 86, s: 24 },
-  { c: 'P1_D', l: '\u25BC', x: 118, y: 546, w: 86, h: 86, s: 24 },
-  { c: 'P1_L', l: '\u25C0', x: 56, y: 490, w: 86, h: 86, s: 24 },
-  { c: 'P1_R', l: '\u25B6', x: 180, y: 490, w: 86, h: 86, s: 24 },
-  // Action cluster, bottom-right: quick actions over confirm/back/menu.
-  { c: 'P1_4', l: 'J', x: 590, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
-  { c: 'P1_5', l: 'K', x: 674, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
-  { c: 'P1_6', l: 'L', x: 758, y: 430, w: PAD_ARM, h: PAD_ARM, s: 22 },
-  { c: 'P1_2', l: 'BACK', x: 590, y: 518, w: PAD_ARM, h: PAD_ARM, s: 13 },
-  { c: 'P1_1', l: 'OK', x: 674, y: 518, w: 92, h: 92, s: 25 },
-  { c: 'P1_3', l: 'MENU', x: 758, y: 518, w: PAD_ARM, h: PAD_ARM, s: 13 },
-  // Start sits above the cluster so the bottom centre stays free for the hint rail.
-  { c: 'START1', l: 'START', x: 674, y: 336, w: 150, h: 52, s: 14 },
+  // Right-to-left with 10-unit gutters: OK is the anchor, BACK sits inboard, MENU hugs
+  // the frame edge. 88u reads as ~51 CSS px at the 844x390 fit scale (44px minimum), and
+  // every box stays inside 506..594 so nothing bleeds off the 600-unit frame.
+  { c: 'P1_2', l: 'BACK', x: 536, y: PAD_CY, w: PAD_ARM, h: PAD_ARM, s: 14 },
+  { c: 'P1_1', l: 'OK', x: 642, y: PAD_CY, w: 96, h: 96, s: 28 },
+  { c: 'P1_3', l: 'MENU', x: 748, y: PAD_CY, w: PAD_ARM, h: PAD_ARM, s: 13 },
 ];
 
 // Design-space hit test: Phaser already maps DOM touches into canvas coordinates, so
@@ -2036,6 +2039,12 @@ const touchPadHit = (px, py) => {
   return null;
 };
 
+// Rail geometry. The in-game footer owns the bottom strip, so a touch device splits it:
+// phase/hint copy takes the free width left of the buttons, the clock takes the narrow
+// lane between them, and nothing is drawn on top of a button.
+const railLeft = (touch) => (touch && !IS_PORTRAIT() ? PAD_BTNS[0].x - PAD_BTNS[0].w / 2 - 12 : 0);
+const railW = (touch) => (touch && !IS_PORTRAIT() ? railLeft(touch) : W);
+
 const drawTouchPad = (s) => {
   const g = s.ui.padG;
   g.clear();
@@ -2043,6 +2052,13 @@ const drawTouchPad = (s) => {
     s.ui.padT.forEach((t) => setT(t, ''));
     return;
   }
+  // A deck plate behind the buttons only: painting the full width buried the phase rail
+  // and the hint line, which live in the free lane to the left of the pad.
+  const deckL = PAD_BTNS[0].x - PAD_BTNS[0].w / 2 - 12;
+  g.fS(0x03080e, 0.9);
+  g.fR(deckL, PAD_STRIP_TOP, W - deckL, H - PAD_STRIP_TOP);
+  g.lS(2, 0x00f0ff, 0.4);
+  g.lB(deckL, PAD_STRIP_TOP, W, PAD_STRIP_TOP);
   PAD_BTNS.forEach((b, i) => {
     const on = s.padDown === b.c;
     const x = b.x - b.w / 2;
@@ -2176,7 +2192,7 @@ const createUi = (scene) => {
     // In-canvas touch pad: one graphics layer plus a label pool. Depth above every other
     // HUD element so the pads stay readable over the dial and the footer rail.
     padG: scene.add.graphics().setDepth(12),
-    padT: Array.from({ length: 11 }, () => txt(scene, 0, 0, 14, '#00f0ff', 0.5).setDepth(13)),
+    padT: Array.from({ length: 6 }, () => txt(scene, 0, 0, 14, '#00f0ff', 0.5).setDepth(13)),
   };
 };
 
@@ -2623,7 +2639,10 @@ const selPlan = (s) => {
 const dialCenter = (s) => {
   const u = s.vw[meIdx()];
   const p = screenPoint(s, toIso(u.gx, u.gy));
-  return { x: M_max(195, M_min(W - 195, p.x)), y: M_max(206, M_min(400, p.y - 30)) };
+  // Touch reserves the bottom strip for the pad, and the dial is 128 units tall from its
+  // centre, so the ceiling drops on touch to keep every plate above the buttons.
+  const top = s.touch && !IS_PORTRAIT() ? PAD_STRIP_TOP - 256 : 400;
+  return { x: M_max(195, M_min(W - 195, p.x)), y: M_max(206, M_min(top, p.y - 30)) };
 };
 
 const pointerToArcade = (s) => {
@@ -3795,7 +3814,7 @@ const drawHud = (s, time) => {
     }
   } else if (play && aiming) {
     ph = 'AIM ' + ACTIONS[s.sel.a].n;
-    hint = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: AIM   TAP AGAIN: CONFIRM   ↩: BACK' : 'U: CONFIRM   I: BACK';
+    hint = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: AIM   A: CONFIRM   B: BACK' : 'U: CONFIRM   I: BACK';
   } else if (play && s.ph === S_CHOOSE && !canAct(me)) {
     ph = me.o ? 'OPEN' : ST_NAME[me.st];
     hint = 'NO ACTION';
@@ -3803,11 +3822,11 @@ const drawHud = (s, time) => {
     ph = 'ORDER LOCKED';
     hint = time > s.cRdy ? 'READY' : 'CPU ENCRYPTING...';
   } else if (play && s.ph === S_CLASH) {
-    ph = pad ? 'CLASH // A: CONFIRM' : tch ? 'CLASH // TAP TWICE: CONFIRM' : 'CLASH // U: CONFIRM';
+    ph = pad ? 'CLASH // A: CONFIRM' : tch ? 'CLASH // A: CONFIRM' : 'CLASH // U: CONFIRM';
     hint = 'PARRY>THRUST>FEINT>PARRY  BURST>THRUST/FEINT';
   } else if (play && s.ph === Q_THROW) {
     ph = 'CAUGHT // THROW';
-    hint = pad ? 'A: THROW' : tch ? 'TAP TWICE: THROW' : 'U: THROW';
+    hint = pad ? 'A: THROW' : tch ? 'A: THROW' : 'U: THROW';
   } else if (s.ph === Q_RESOLVE) ph = s.bn;
   if (play && !s.tl && s.wa) {
     ph = 'STAY HERE?';
@@ -3815,7 +3834,7 @@ const drawHud = (s, time) => {
   } else if (play && aiming) {
     const a = s.sel.a;
     hint = s.ph === S_CHOOSE
-      ? s.mp.o ? (pad ? 'A: PICK   B: BACK' : tch ? 'TAP: PICK   TAP AGAIN: CONFIRM   ↩: BACK' : 'U: PICK   I: BACK') : (pad ? 'A: VIEW OPTIONS' : tch ? 'TAP: PICK   TAP AGAIN: OPEN' : 'U: VIEW OPTIONS')
+      ? s.mp.o ? (pad ? 'A: PICK   B: BACK' : tch ? 'TAP: PICK   A: CONFIRM   B: BACK' : 'U: PICK   I: BACK') : (pad ? 'A: VIEW OPTIONS' : tch ? 'TAP: PICK   TAP AGAIN: OPEN' : 'U: VIEW OPTIONS')
       : STRIKE_ACTS.includes(a) ? 'RED = RANGE'
       : a === A_PARRY ? 'PARRY: FRONT'
       : a === S_GRAB ? 'SCENE = WEAPON' : hint;
@@ -3913,12 +3932,15 @@ const drawHud = (s, time) => {
     setT(t, it.l);
   });
 
-  // Cohesive lower phase rail and time pressure meter.
+  // Cohesive lower phase rail and time pressure meter. On touch the rail stops at the pad
+  // deck: the clock moves into the lane between BACK and OK, so the buttons stay clear.
+  const railTouch = tch && !IS_PORTRAIT();
+  const rw = railW(tch);
   if (play && ph) {
     g.fS(0x03080e, 0.9);
-    g.fP([{ x: 0, y: 530 }, { x: 145, y: 530 }, { x: 165, y: 538 }, { x: 635, y: 538 }, { x: 655, y: 530 }, { x: W, y: 530 }, { x: W, y: H }, { x: 0, y: H }], true);
+    g.fP([{ x: 0, y: 530 }, { x: 145, y: 530 }, { x: 165, y: 538 }, { x: rw - 165, y: 538 }, { x: rw - 145, y: 530 }, { x: rw, y: 530 }, { x: rw, y: H }, { x: 0, y: H }], true);
     g.lS(2, s.ph === S_CLASH ? C_cpu : C_p1, 0.75);
-    g.lB(145, 530, 655, 530);
+    g.lB(145, 530, rw - 145, 530);
   }
   let clock = '';
   let cs = '';
@@ -3929,8 +3951,9 @@ const drawHud = (s, time) => {
     clock = '' + M_floor(ms / 1000);
     cs = ('0' + M_floor((ms % 1000) / 10)).slice(-2);
     [ui.tm, ui.tc].forEach((t) => tint(t, left > 0.5 ? C_grid : left > 0.25 ? C_gold : C_cpu));
-    const barW = 430;
-    const barX = W / 2 - barW / 2;
+    // The bar spans the same lane the footer does, so it never hides behind a button.
+    const barW = railTouch ? 92 : 430;
+    const barX = railTouch ? 14 : W / 2 - barW / 2;
     const barColor = left > 0.5 ? C_p1 : left > 0.25 ? C_bolt : C_cpu;
     g.fS(0x17232c, 1);
     g.fR(barX, H - 11, barW, 5);
@@ -3939,6 +3962,14 @@ const drawHud = (s, time) => {
   }
   setT(ui.tm, clock);
   setT(ui.tc, cs);
+  // The footer texts follow the split rail: centred in the free lane when the pad is up,
+  // flush against the frame otherwise. On touch the clock is compact and takes the lane's
+  // left end, so the copy is centred in the remaining width and never meets a button.
+  const laneX = railTouch ? (110 + rw) / 2 : W / 2;
+  ui.ph.setPosition(laneX, H - 56);
+  ui.hint.setPosition(laneX, H - 34);
+  ui.tm.setFontSize(railTouch ? 24 : 40).setPosition(railTouch ? 14 : 690, 550).setOrigin(railTouch ? 0 : 1, 0.5);
+  ui.tc.setFontSize(railTouch ? 13 : 17).setPosition(railTouch ? 62 : 676, railTouch ? 542 : 545).setOrigin(0, 0.5);
 
   // Attract/game-over title treatment: one decisive plate, no generic modal stack.
   let title = '';
@@ -3950,7 +3981,9 @@ const drawHud = (s, time) => {
   let card = '';
   let ne = ['', ''];
   let press = '';
-  ui.press.setPosition(W / 2, 520);
+  // The prompt line sits just above the pad deck on touch: at 520 it was covered by BACK.
+  const pressY = tch && !IS_PORTRAIT() ? 470 : 520;
+  ui.press.setPosition(W / 2, pressY);
   ui.sel.forEach((t) => setT(t, ''));
   ui.roC.forEach((t) => setT(t, ''));
   ui.roN.forEach((t) => setT(t, ''));
@@ -3964,13 +3997,13 @@ const drawHud = (s, time) => {
     crtGrid(g, C_grid);
     g.fS(C_grid, 1);
     g.fR(255, 45, 290, 19);
-    card = (pad ? 'STICK: MOVE AND PICK\nA: CONFIRM' : tch ? 'TAP: PICK\nTAP AGAIN: CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
+    card = (pad ? 'STICK: MOVE AND PICK\nA: CONFIRM' : tch ? 'TAP: PICK\nA: CONFIRM' : 'WASD: MOVE AND PICK\nU: CONFIRM') + (s.top.length ? '\n\nTOP 5\n' + s.top.map((e, k) => k + 1 + '. ' + e.n + '  ' + e.s).join('\n') : '');
     big = 'CATATUMBO';
     big2 = 'PROTOCOL';
     tint(ui.big, C_gold);
     ui.big.setY(122).setScale(1);
     ui.big2.setPosition(W / 2, 184);
-    press = blinkOn ? (pad ? 'PRESS START' : tch ? 'TAP TWICE TO START' : 'PRESS START') : '';
+    press = blinkOn ? 'PRESS START' : '';
   } else if (!play && s.stg === 1) {
     // Mode select: the demo is frozen behind a full CRT plate.
     g.fS(0x01060a, 0.96);
@@ -3999,7 +4032,7 @@ const drawHud = (s, time) => {
       tint(ui.sel[row], on ? C_gold : 0xc8ccd8);
       ui.sel[row].setPosition(W / 2, y + 26);
     });
-    card = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: PICK   TAP AGAIN: CONFIRM   ↩: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
+    card = pad ? 'A: CONFIRM   B: BACK' : tch ? 'TAP: PICK   A: CONFIRM   B: BACK' : (BOOT.netEnabled ? 'A/D: MODE' : '') + '   U: CONFIRM   I: BACK';
     ui.card.setY(478);
     if (s.netNo > time) {
       card = 'ONLINE UNAVAILABLE';
