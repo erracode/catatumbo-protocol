@@ -241,7 +241,14 @@ import Base from '../layouts/Base.astro';
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
-    background: #05070a;
+    /* The canvas is a fixed 4:3 frame scaled to fit, so a 2:1 phone leaves bars on the
+       sides. Flat black read as "the game failed to load"; this paints them as a cabinet
+       bezel instead - scanlines plus a vignette, in the game's own palette. The canvas
+       covers the centre, so this is only ever visible in the letterbox. */
+    background-color: #05070a;
+    background-image:
+      repeating-linear-gradient(90deg, rgba(53, 233, 242, 0.05) 0 1px, transparent 1px 5px),
+      radial-gradient(120% 150% at 50% 50%, #0c1d27 0%, #050a0f 58%, #020406 100%);
     overflow: hidden;
     /* A finger drag on the board must steer the game, not scroll or zoom the page. */
     touch-action: none;
@@ -316,7 +323,8 @@ import Base from '../layouts/Base.astro';
     }
   }
 
-  /* Fullscreen: fill the viewport, letterbox the 4:3 Phaser canvas via FIT */
+  /* Fullscreen: fill the viewport, letterbox the 4:3 Phaser canvas via FIT. The bezel
+     background is repeated here because :fullscreen would otherwise reset to flat black. */
   #game-root:fullscreen,
   #game-root.is-fullscreen {
     width: 100vw;
@@ -325,7 +333,10 @@ import Base from '../layouts/Base.astro';
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #071019;
+    background-color: #05070a;
+    background-image:
+      repeating-linear-gradient(90deg, rgba(53, 233, 242, 0.05) 0 1px, transparent 1px 5px),
+      radial-gradient(120% 150% at 50% 50%, #0c1d27 0%, #050a0f 58%, #020406 100%);
     border: none;
     box-shadow: none;
     overflow: hidden;
